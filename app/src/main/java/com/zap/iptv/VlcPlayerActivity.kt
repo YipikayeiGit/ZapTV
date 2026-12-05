@@ -282,7 +282,7 @@ class VlcPlayerActivity : AppCompatActivity() {
         val audio = SeriesTracks.audio(this, key)?.lang ?: Languages.audioOrDevice(this)
         // Entre varias del mismo idioma, la mejor: castellano antes que latino (o al revés si elegiste latino)
         mp.audioTracks?.filter { it.id >= 0 && matches(it.name, audio) }
-            ?.minByOrNull { Languages.penalty(androidx.media3.common.Format.Builder().setLabel(it.name).build(), audio) }
+            ?.minByOrNull { Languages.penalty(androidx.media3.common.Format.Builder().setLabel(it.name).build(), audio, audio = true) }
             ?.let { mp.setAudioTrack(it.id) }
         val saved = SeriesTracks.subs(this, key)
         val subs = if (saved?.off == true) "" else saved?.lang ?: Languages.subs(this)

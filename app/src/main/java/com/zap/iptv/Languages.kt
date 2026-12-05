@@ -84,10 +84,11 @@ object Languages {
      * Menor es mejor: castellano antes que latino (salvo que [code] pida latino, "es-lat"),
      * completos antes que forzados o para sordos.
      */
-    fun penalty(f: Format, code: String = ""): Int {
+    fun penalty(f: Format, code: String = "", audio: Boolean = false): Int {
         val w = words(f.label) + words(f.language)
         var p = 0
-        if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0 || w.any { it in FORCED }) p += 4
+        // "Forzado" solo tiene sentido en subtítulos; en audio es una etiqueta mal puesta y se ignora
+        if (!audio && (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0 || w.any { it in FORCED })) p += 4
         val latino = isLatino(f)
         if (code.endsWith("-lat")) {
             if (!latino) p += 3
