@@ -195,6 +195,9 @@ class PosterAdapter(
         val title: TextView = v.findViewById(R.id.title)
         val year: TextView = v.findViewById(R.id.year)
         val quality: TextView = v.findViewById(R.id.quality)
+        val progressTrack: View = v.findViewById(R.id.progressTrack)
+        val progressFill: View = v.findViewById(R.id.progressFill)
+        val progressRest: View = v.findViewById(R.id.progressRest)
 
         init {
             box.clipToOutline = true
@@ -236,6 +239,9 @@ class PosterAdapter(
     companion object {
         /** Avisa de qué título tiene el foco (la pantalla principal lo usa para el fondo y la cabecera). */
         var onFocus: ((CatalogItem) -> Unit)? = null
+
+        /** Fracción vista de un título a medias (barra roja bajo la carátula). */
+        var progressOf: ((CatalogItem) -> Float?)? = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -265,6 +271,13 @@ class PosterAdapter(
         }
         h.title.text = it.title
         h.year.text = it.year?.toString() ?: ""
+        val prog = progressOf?.invoke(it)
+        h.progressTrack.visibility = if (prog != null) View.VISIBLE else View.GONE
+        if (prog != null) {
+            (h.progressFill.layoutParams as android.widget.LinearLayout.LayoutParams).weight = prog
+            (h.progressRest.layoutParams as android.widget.LinearLayout.LayoutParams).weight = 1f - prog
+            h.progressTrack.requestLayout()
+        }
         val fresh = it is Show && Catalog.newEpisodes.any { n -> n.key == it.key }
         h.badge.text = if (fresh) "NUEVO CAPÍTULO" else it.badge
         h.badge.setBackgroundResource(if (fresh) R.drawable.bg_badge_new else R.drawable.bg_badge)

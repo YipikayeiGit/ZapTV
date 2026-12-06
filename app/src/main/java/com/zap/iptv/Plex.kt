@@ -554,6 +554,7 @@ object Plex {
                 number = m.optInt("index", -1),
                 offsetMs = m.optLong("viewOffset"),
                 viewedAt = m.optLong("lastViewedAt"),
+                durationMs = m.optLong("duration"),
             )
         }
     }
@@ -590,6 +591,8 @@ object Plex {
         /** Entradilla detectada por Plex (ms), si el servidor la tiene marcada. */
         val introStart: Long? = null,
         val introEnd: Long? = null,
+        /** Dónde empiezan los créditos finales (ms), si Plex los ha detectado. */
+        val creditsAt: Long? = null,
     )
 
     /** Pide a Plex el archivo, idiomas y subtítulos de una peli o episodio. */
@@ -700,9 +703,11 @@ object Plex {
         val media = m.optJSONArray("Media")?.optJSONObject(0) ?: throw IOException("sin vídeo")
         val part = media.optJSONArray("Part")?.optJSONObject(0) ?: throw IOException("sin vídeo")
         val partKey = part.getString("key")
-        val intro = m.optJSONArray("Marker")?.let { a ->
-            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optString("type") == "intro" }
-        }
+        val markers = m.optJSONArray("Marker")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        val intro = markers.firstOrNull { it.optString("type") == "intro" }
+        // Créditos finales detectados por Plex: a partir de ahí cuenta como visto
+        val credits = markers.filter { it.optString("type") == "credits" }
+            .map { it.optLong("startTimeOffset", -1) }.filter { it > 0 }.maxOrNull()
 
         val audio = LinkedHashSet<String>()
         val subLangs = LinkedHashSet<String>()
@@ -751,6 +756,7 @@ object Plex {
             media.str("container"), vCodec?.lowercase(), vProfile, vBits,
             intro?.optLong("startTimeOffset", -1)?.takeIf { it >= 0 },
             intro?.optLong("endTimeOffset", -1)?.takeIf { it > 0 },
+            credits,
         )
     }
 

@@ -79,6 +79,30 @@
             android:textSize="10sp"
             android:textStyle="bold"
             android:visibility="gone" />
+
+        <!-- Por dónde vas (títulos a medias) -->
+        <LinearLayout
+            android:id="@+id/progressTrack"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_gravity="bottom"
+            android:background="#99000000"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/progressFill"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.5"
+                android:background="@color/accent" />
+
+            <View
+                android:id="@+id/progressRest"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.5" />
+        </LinearLayout>
     </FrameLayout>
 
     <TextView

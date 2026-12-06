@@ -43,6 +43,7 @@ object PlexSync {
                 if (p.offsetMs > 0 && at > times.getLong(key, 0L)) {
                     r.putLong(key, p.offsetMs)
                     t.putLong(key, at)
+                    Progress.setDuration(ctx, key, p.durationMs)
                 }
             } else {
                 val sh = p.showKey?.let { showsByRef["${p.server}/$it"] }
@@ -54,6 +55,7 @@ object PlexSync {
                     val key = "ep:${sh.key}:${p.season}:${p.number}"
                     r.putLong(key, p.offsetMs)
                     t.putLong(key, at)
+                    Progress.setDuration(ctx, key, p.durationMs)
                 }
                 // Capítulo a medias: vas por él. Siguiente capítulo sin empezar: viste el anterior.
                 val code = p.season * 10_000 + if (p.offsetMs > 0) p.number else (p.number - 1).coerceAtLeast(0)

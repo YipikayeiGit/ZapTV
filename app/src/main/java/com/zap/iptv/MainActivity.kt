@@ -608,6 +608,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PosterAdapter.onFocus = { showHero(it) }
+        PosterAdapter.progressOf = { Progress.of(this, it) }
         content.removeCallbacks(epgTicker)
         content.postDelayed(epgTicker, 60_000)
         // Al volver del reproductor, actualizar "Seguir viendo"

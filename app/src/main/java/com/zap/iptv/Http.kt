@@ -60,17 +60,28 @@ object Http {
                 val code = c.responseCode
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location") ?: throw IOException("Redirección sin destino")
-                    u = URL(u, loc)
+                    u = plainIfFakeTls(u, URL(u, loc))
                     return@repeat
                 }
                 if (code !in 200..299) throw HttpException(code)
                 return c.inputStream.use(body)
+            } catch (e: javax.net.ssl.SSLException) {
+                // Muchos servidores IPTV anuncian https en un puerto que solo habla http
+                // ("Unable to parse TLS packet"): se reintenta lo mismo sin cifrar
+                if (u.protocol != "https" || u.port == 443 || u.port == -1) throw e
+                u = URL("http", u.host, u.port, u.file)
+                return@repeat
             } finally {
                 c.disconnect()
             }
         }
         throw IOException("Demasiadas redirecciones")
     }
+
+    /** Redirección de http a https en un puerto que no es el de https (8080, 25461…): se queda en http. */
+    private fun plainIfFakeTls(from: URL, to: URL): URL =
+        if (from.protocol == "http" && to.protocol == "https" && to.port != -1 && to.port != 443) URL("http", to.host, to.port, to.file)
+        else to
 }
 
 /** Valor de texto o null (también cuando el JSON trae null o ""). */

@@ -480,15 +480,7 @@ class VlcPlayerActivity : AppCompatActivity() {
         val len = mp.length
         val pos = if (finished) len else mp.time
         if (len <= 0) return
-        resume.edit().apply {
-            if (pos > 30_000 && pos < len * 0.95) putLong(key, pos) else remove(key)
-        }.apply()
-        getSharedPreferences("resume_t", MODE_PRIVATE).edit().putLong(key, System.currentTimeMillis()).apply()
-        if (pos >= len * 0.9) {
-            val w = getSharedPreferences("watched", MODE_PRIVATE)
-            val keys = HashSet(w.getStringSet("keys", emptySet()).orEmpty())
-            if (keys.add(key)) w.edit().putStringSet("keys", keys).apply()
-        }
+        Progress.save(this, key, pos, len, it.creditsAt)
     }
 
     private fun reportPlex(stopped: Boolean) {

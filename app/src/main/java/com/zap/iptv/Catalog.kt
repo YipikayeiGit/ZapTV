@@ -177,6 +177,8 @@ data class PlexProgress(
     val number: Int,
     val offsetMs: Long,
     val viewedAt: Long,
+    /** Duración (ms), para la barra de progreso; 0 si no se sabe. */
+    val durationMs: Long = 0,
 )
 
 data class PlexData(
@@ -395,6 +397,8 @@ data class PlayItem(
     /** Entradilla del capítulo (ms), para el botón "Saltar intro". */
     val introStart: Long? = null,
     val introEnd: Long? = null,
+    /** Dónde empiezan los créditos (ms): llegar ahí cuenta como visto. */
+    val creditsAt: Long? = null,
 )
 
 object Playback {
