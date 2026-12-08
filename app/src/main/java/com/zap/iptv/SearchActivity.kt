@@ -176,7 +176,8 @@ class SearchActivity : AppCompatActivity() {
     private fun spans(): Int {
         // El teclado ocupa 312 dp a la izquierda
         val dp = resources.displayMetrics.widthPixels / resources.displayMetrics.density - 312f
-        return (dp / 130f).toInt().coerceIn(2, 7)
+        // Carátulas más pequeñas para que quepan más resultados
+        return (dp / 96f).toInt().coerceIn(3, 10)
     }
 
     // ---------- Búsquedas recientes (las 5 últimas) ----------
@@ -215,7 +216,7 @@ class SearchActivity : AppCompatActivity() {
         val view = findViewById<RecyclerView>(R.id.trending)
         val title = findViewById<TextView>(R.id.trendTitle)
         val dm = resources.displayMetrics
-        val w = ((if (dm.widthPixels / dm.density > 700) 130 else 108) * dm.density).toInt()
+        val w = ((if (dm.widthPixels / dm.density > 700) 100 else 90) * dm.density).toInt()
         val adapter = PosterAdapter({ 1 }, w) { item -> open(item) }
         adapter.showKind = true
         view.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
