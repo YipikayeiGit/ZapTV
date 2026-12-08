@@ -704,9 +704,11 @@ object Home {
         if (keep.isNotEmpty()) out += Row("Seguir viendo", keep)
         if (watch.isNotEmpty()) out += Row("Mi lista de Plex", watch)
 
-        val recent = items.filter { it.added > 0 }.sortedByDescending { it.added }.take(40)
-        if (recent.isNotEmpty()) out += Row("Novedades", recent)
-
+        // Orden: Tendencias → Estrenos → Novedades
+        // Tendencias: lo más visto ahora mismo en Plex (de todo el mundo) que tienes en tus fuentes
+        val inHere = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<CatalogItem, Boolean>()).apply { addAll(items) }
+        val trend = trending.filter { it in inHere }.take(40)
+        if (trend.size >= 5) out += Row("Tendencias", trend)
 
         val year = Calendar.getInstance().get(Calendar.YEAR)
         val fresh = items.filter { (it.year ?: 0) >= year - 1 }
@@ -714,10 +716,8 @@ object Home {
             .take(40)
         if (fresh.size >= 5) out += Row("Estrenos", fresh)
 
-        // Tendencias: lo más visto ahora mismo en Plex (de todo el mundo) que tienes en tus fuentes
-        val inHere = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<CatalogItem, Boolean>()).apply { addAll(items) }
-        val trend = trending.filter { it in inHere }.take(40)
-        if (trend.size >= 5) out += Row("Tendencias", trend)
+        val recent = items.filter { it.added > 0 }.sortedByDescending { it.added }.take(40)
+        if (recent.isNotEmpty()) out += Row("Novedades", recent)
 
         // Animación, antes que las plataformas y el resto de categorías
         val animation = genres.filter { isAnimation(it) }
