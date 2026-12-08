@@ -2,15 +2,17 @@ package com.zap.iptv
 
 import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -21,11 +23,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Buscar: últimas búsquedas, tendencias de Plex y resultados. */
+/**
+ * Buscar: teclado propio a la izquierda (no tapa nada) y a la derecha las últimas búsquedas,
+ * las tendencias o los resultados, que se actualizan con cada letra.
+ */
 class SearchActivity : AppCompatActivity() {
 
     private val prefs by lazy { getSharedPreferences("zap", MODE_PRIVATE) }
-    private lateinit var input: EditText
+    private lateinit var input: TextView
+    private var text = ""
     private lateinit var home: View
     private lateinit var results: RecyclerView
     private lateinit var msg: TextView
@@ -53,31 +59,14 @@ class SearchActivity : AppCompatActivity() {
         results.isFocusable = false
         resultAdapter.showKind = true
 
-        input.doAfterTextChanged {
-            typing?.cancel()
-            typing = lifecycleScope.launch {
-                delay(250)
-                search(it?.toString()?.trim().orEmpty())
-            }
-        }
-        // Cualquier botón de acción del teclado (Buscar, Siguiente, Hecho…) lo cierra y baja a los resultados
-        input.setOnEditorActionListener { _, _, _ ->
-            remember(input.text.toString())
-            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.hideSoftInputFromWindow(input.windowToken, 0)
-            input.clearFocus()
-            results.post {
-                (results.getChildAt(0) ?: results).requestFocus()
-            }
-            true
-        }
+        buildKeyboard()
 
         // Atrás: primero borra lo escrito; luego vuelve
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (input.text.isNotEmpty()) {
-                    input.setText("")
-                    input.requestFocus()
+                if (text.isNotEmpty()) {
+                    setQuery("")
+                    firstKey?.requestFocus()
                 } else {
                     finish()
                 }
@@ -86,12 +75,108 @@ class SearchActivity : AppCompatActivity() {
 
         showRecents()
         loadTrending()
-        input.requestFocus()
+        firstKey?.requestFocus()
+    }
+
+    // ---------- Teclado en pantalla ----------
+
+    private var firstKey: View? = null
+
+    private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val said = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) setQuery(said.trim())
+    }
+
+    private fun voiceIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di qué quieres ver")
+
+    /** ¿Hay reconocimiento de voz en este aparato? (en Firestick normalmente no: la voz es de Alexa) */
+    private val voiceAvailable by lazy { packageManager.queryIntentActivities(voiceIntent(), 0).isNotEmpty() }
+
+    private fun startVoice() {
+        if (!voiceAvailable) {
+            android.widget.Toast.makeText(this, "Este aparato no permite dictar a las apps", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { voiceLauncher.launch(voiceIntent()) }
+    }
+
+    private fun buildKeyboard() {
+        val box = findViewById<LinearLayout>(R.id.keys)
+        val rows = listOf("ABCDEF", "GHIJKL", "MNÑOPQ", "RSTUVW", "XYZ123", "456789")
+        for (row in rows) box.addView(keyRow(row.map { c -> Key(c.toString(), 1) { type(c.toString()) } }))
+        box.addView(keyRow(listOf(
+            Key("0", 1) { type("0") },
+            Key("␣ Espacio", 3) { type(" ") },
+            Key("⌫", 2) { if (text.isNotEmpty()) setQuery(text.dropLast(1)) },
+        )))
+        box.addView(keyRow(buildList {
+            add(Key("Borrar todo", 3) { setQuery("") })
+            if (voiceAvailable) add(Key("🎤 Voz", 3) { startVoice() })
+            else add(Key("Ver resultados ▶", 3) { goToResults() })
+        }))
+    }
+
+    private class Key(val label: String, val span: Int, val action: () -> Unit)
+
+    private fun keyRow(keys: List<Key>): LinearLayout {
+        val d = resources.displayMetrics.density
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (k in keys) {
+            val v = TextView(this).apply {
+                text = k.label
+                gravity = Gravity.CENTER
+                textSize = if (k.label.length == 1) 18f else 14f
+                setTextColor(ContextCompat.getColorStateList(context, R.drawable.chip_text))
+                background = ContextCompat.getDrawable(context, R.drawable.bg_chip)
+                isFocusable = true
+                isClickable = true
+                setOnClickListener { k.action() }
+            }
+            row.addView(v, LinearLayout.LayoutParams(0, (44 * d).toInt(), k.span.toFloat()).apply {
+                val m = (3 * d).toInt()
+                setMargins(m, m, m, m)
+            })
+            if (firstKey == null) firstKey = v
+        }
+        return row
+    }
+
+    private fun type(s: String) = setQuery(text + s)
+
+    private fun goToResults() {
+        val target = if (results.isVisible) results.getChildAt(0) else null
+        target?.requestFocus()
+    }
+
+    /** Teclado físico (móvil, teclado bluetooth) y botón de búsqueda/micro del mando. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST -> {
+                    startVoice()
+                    return true
+                }
+                KeyEvent.KEYCODE_DEL -> {
+                    if (text.isNotEmpty()) setQuery(text.dropLast(1))
+                    return true
+                }
+            }
+            val c = event.unicodeChar
+            if (c > 0 && (Character.isLetterOrDigit(c) || c == ' '.code)) {
+                type(String(Character.toChars(c)).uppercase())
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun spans(): Int {
-        val dp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-        return (dp / 130f).toInt().coerceIn(3, 8)
+        // El teclado ocupa 312 dp a la izquierda
+        val dp = resources.displayMetrics.widthPixels / resources.displayMetrics.density - 312f
+        return (dp / 130f).toInt().coerceIn(2, 7)
     }
 
     // ---------- Búsquedas recientes (las 5 últimas) ----------
@@ -115,8 +200,13 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun setQuery(q: String) {
-        input.setText(q)
-        input.setSelection(q.length)
+        text = q
+        input.text = q
+        typing?.cancel()
+        typing = lifecycleScope.launch {
+            delay(250)
+            search(q.trim())
+        }
     }
 
     // ---------- Tendencias ----------
@@ -179,7 +269,7 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun open(item: CatalogItem) {
-        remember(input.text.toString())
+        remember(text)
         Playback.selected = item
         startActivity(Intent(this, DetailActivity::class.java))
     }

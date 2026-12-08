@@ -1,38 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Buscar: teclado propio a la izquierda (para ver los resultados mientras escribes) y resultados a la derecha -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
     android:fitsSystemWindows="true"
-    android:orientation="vertical"
+    android:orientation="horizontal"
     android:paddingStart="12dp"
     android:paddingTop="14dp"
     android:paddingEnd="12dp">
 
-    <EditText
-        android:id="@+id/query"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginStart="4dp"
-        android:layout_marginEnd="4dp"
-        android:background="@drawable/bg_search_focus"
-        android:drawableStart="@drawable/ic_search"
-        android:drawablePadding="12dp"
-        android:hint="Buscar películas y series"
-        android:imeOptions="actionSearch"
-        android:importantForAutofill="no"
-        android:inputType="text"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:singleLine="true"
-        android:textColor="@color/text"
-        android:textColorHint="@color/muted"
-        android:textSize="17sp" />
+    <LinearLayout
+        android:id="@+id/keyboardPanel"
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingEnd="12dp">
+
+        <TextView
+            android:id="@+id/query"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginStart="3dp"
+            android:layout_marginEnd="3dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_search_focus"
+            android:drawableStart="@drawable/ic_search"
+            android:drawablePadding="12dp"
+            android:ellipsize="start"
+            android:gravity="center_vertical"
+            android:hint="Buscar películas y series"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:singleLine="true"
+            android:textColor="@color/text"
+            android:textColorHint="@color/muted"
+            android:textSize="17sp" />
+
+        <LinearLayout
+            android:id="@+id/keys"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
 
     <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
         android:layout_weight="1">
 
         <androidx.core.widget.NestedScrollView
