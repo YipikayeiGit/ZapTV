@@ -756,7 +756,13 @@ class MainActivity : AppCompatActivity() {
                 runCatching { Episodes.checkNew(this@MainActivity, shows) }.getOrNull()
             } ?: return@launch
             val found = keys.mapNotNull { byKey[it] }
+            val changed = found.map { it.key }.toSet() != Catalog.newEpisodes.map { it.key }.toSet()
             Catalog.newEpisodes = found
+            // Repintar ya las filas (antes la etiqueta no salía hasta cambiar de pestaña o volver a la app)
+            if (changed) {
+                rowsCache.clear()
+                if (tab == Tab.HOME || tab == Tab.SHOWS) refresh()
+            }
             if (found.isNotEmpty()) {
                 toast(
                     if (found.size == 1) "Nuevo capítulo de ${found[0].title} (en Seguir viendo)"
