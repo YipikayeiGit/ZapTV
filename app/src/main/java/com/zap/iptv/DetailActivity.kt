@@ -393,18 +393,27 @@ class DetailActivity : AppCompatActivity() {
      * El capítulo por el que vas: el que tienes a medias si es posterior al último visto;
      * si no, el siguiente al último visto (o ese mismo si era el último). Null si no has visto nada.
      */
+    /**
+     * El capítulo que te toca: el que tienes a medias (el último que pusiste) o,
+     * si lo terminaste, el siguiente.
+     */
     private fun nextToWatch(s: Show): Episode? {
         val resume = getSharedPreferences("resume", MODE_PRIVATE)
+        val times = getSharedPreferences("resume_t", MODE_PRIVATE)
         val lastCode = getSharedPreferences("series", MODE_PRIVATE).getInt("p:${s.key}", 0)
         val watched = watchedKeys()
-        val lastWatched = maxOf(
-            episodes.indexOfLast { it.watched || epKey(it) in watched },
-            if (lastCode > 0) episodes.indexOfLast { Episodes.code(it) <= lastCode } else -1,
-        )
-        val inProgress = episodes.indexOfLast { resume.getLong(epKey(it), 0L) > 0 || it.offsetMs > 0 }
+        fun inProgress(e: Episode) = resume.getLong(epKey(e), 0L) > 0 || (e.offsetMs > 0 && !e.watched)
+        // A medias: el que pusiste más recientemente
+        val half = episodes.indices.filter { inProgress(episodes[it]) }
+            .maxByOrNull { times.getLong(epKey(episodes[it]), 0L) }
+        // Terminados: marcados como vistos, o anteriores al último que pusiste (si no está a medias)
+        val done = episodes.indexOfLast { e ->
+            e.watched || epKey(e) in watched || (lastCode > 0 && Episodes.code(e) <= lastCode && !inProgress(e))
+        }
         val idx = when {
-            inProgress >= 0 && inProgress > lastWatched -> inProgress
-            lastWatched >= 0 -> (lastWatched + 1).coerceAtMost(episodes.lastIndex)
+            half != null && half >= done -> half
+            done >= 0 -> (done + 1).coerceAtMost(episodes.lastIndex)
+            half != null -> half
             else -> return null
         }
         return episodes[idx]
