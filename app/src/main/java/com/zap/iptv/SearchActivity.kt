@@ -34,6 +34,9 @@ class SearchActivity : AppCompatActivity() {
     private var text = ""
     private lateinit var home: View
     private lateinit var results: RecyclerView
+    private lateinit var resultsBox: View
+    private lateinit var people: RecyclerView
+    private var peopleJob: Job? = null
     private lateinit var msg: TextView
     private var typing: Job? = null
 
@@ -47,6 +50,11 @@ class SearchActivity : AppCompatActivity() {
         input = findViewById(R.id.query)
         home = findViewById(R.id.home)
         results = findViewById(R.id.results)
+        resultsBox = findViewById(R.id.resultsBox)
+        people = findViewById<RecyclerView>(R.id.people).apply {
+            layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
+            isFocusable = false
+        }
         msg = findViewById(R.id.msg)
 
         findViewById<RecyclerView>(R.id.recent).apply {
@@ -147,7 +155,7 @@ class SearchActivity : AppCompatActivity() {
     private fun type(s: String) = setQuery(text + s)
 
     private fun goToResults() {
-        val target = if (results.isVisible) results.getChildAt(0) else null
+        val target = if (resultsBox.isVisible) results.getChildAt(0) ?: people.getChildAt(0) else null
         target?.requestFocus()
     }
 
@@ -252,21 +260,43 @@ class SearchActivity : AppCompatActivity() {
     // ---------- Resultados ----------
 
     private fun search(q: String) {
+        peopleJob?.cancel()
         if (q.isEmpty()) {
-            results.isVisible = false
+            resultsBox.isVisible = false
             msg.isVisible = false
             home.isVisible = true
             return
         }
         lifecycleScope.launch {
-            val res = withContext(Dispatchers.Default) { Search.items(Catalog.movies + Catalog.shows, q) }
+            val res = withContext(Dispatchers.Default) { Search.items(Catalog.movies + Catalog.shows, q).take(60) }
             home.isVisible = false
             resultAdapter.submit(res)
             results.isVisible = res.isNotEmpty()
+            findViewById<View>(R.id.resultsTitle).isVisible = res.isNotEmpty()
+            resultsBox.isVisible = true
+            resultsBox.scrollTo(0, 0)
+            showPeople(emptyList())
             msg.text = "No hay resultados para \"$q\""
             msg.isVisible = res.isEmpty()
-            results.scrollToPosition(0)
         }
+        // Gente (actores y directores) en Plex: a partir de 3 letras
+        if (q.length >= 3 && Plex.loggedIn) {
+            peopleJob = lifecycleScope.launch {
+                val found = withContext(Dispatchers.IO) { runCatching { Plex.searchPeople(q) }.getOrDefault(emptyList()) }
+                showPeople(found.take(20))
+                if (found.isNotEmpty()) msg.isVisible = false
+            }
+        }
+    }
+
+    private fun showPeople(list: List<Person>) {
+        people.adapter = CastAdapter(list) { p ->
+            remember(text)
+            Playback.person = p
+            startActivity(Intent(this, PersonActivity::class.java))
+        }
+        people.isVisible = list.isNotEmpty()
+        findViewById<View>(R.id.peopleTitle).isVisible = list.isNotEmpty()
     }
 
     private fun open(item: CatalogItem) {

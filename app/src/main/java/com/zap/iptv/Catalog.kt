@@ -349,6 +349,8 @@ data class Person(
     val kind: String = "actor",
     val server: String? = null,
     val section: String? = null,
+    /** La misma persona en otras bibliotecas o servidores: (servidor, sección, id). */
+    val more: List<Triple<String, String, String>> = emptyList(),
 )
 
 /** Tráiler: un vídeo de Plex o un vídeo de YouTube. */

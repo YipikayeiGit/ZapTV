@@ -26,7 +26,7 @@ class PersonActivity : AppCompatActivity() {
         setContentView(R.layout.activity_person)
         findViewById<TextView>(R.id.title).text = person.name
         findViewById<TextView>(R.id.subtitle).text =
-            if (person.kind == "director") "Películas que ha dirigido" else "Películas en las que aparece"
+            if (person.kind == "director") "Lo que ha dirigido" else "Películas y series en las que aparece"
 
         val grid = findViewById<RecyclerView>(R.id.grid)
         val dp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
@@ -40,24 +40,25 @@ class PersonActivity : AppCompatActivity() {
         grid.isFocusable = false
 
         lifecycleScope.launch {
-            val found = withContext(Dispatchers.IO) {
+            val list = withContext(Dispatchers.IO) {
                 runCatching {
                     person.server?.let { Plex.ensure(it) }
-                    Plex.byPerson(person)
+                    val keys = Plex.keysByPerson(person)
+                    // Lo que está en tu catálogo (películas y series), con todas sus fuentes
+                    val byRef = HashMap<String, CatalogItem>()
+                    for (m in Catalog.movies) for (s in m.sources) if (s.plexKey != null) byRef["${s.plexServer}/${s.plexKey}"] = m
+                    for (sh in Catalog.shows) for (r in sh.plex) byRef["${r.server}/${r.key}"] = sh
+                    val inCatalog = keys.mapNotNull { byRef[it] }
+                    // Por si alguna peli no estaba aún en el catálogo
+                    val extra = if (inCatalog.isEmpty()) Plex.byPerson(person) else emptyList()
+                    (inCatalog + extra).distinct().sortedByDescending { it.year ?: 0 }
                 }.getOrDefault(emptyList())
             }
-            // Si está en el catálogo, usar la versión completa (con sus otras fuentes)
-            val byRef = HashMap<String, CatalogItem>()
-            for (m in Catalog.movies) for (s in m.sources) if (s.plexKey != null) byRef["${s.plexServer}/${s.plexKey}"] = m
-            val list = found.map { m ->
-                val src = m.sources.first()
-                byRef["${src.plexServer}/${src.plexKey}"] ?: m
-            }.distinct().sortedByDescending { it.year ?: 0 }
 
             findViewById<android.view.View>(R.id.progress).isVisible = false
             if (list.isEmpty()) {
                 findViewById<TextView>(R.id.msg).apply {
-                    text = "No hay más películas de ${person.name} en Plex"
+                    text = "No hay nada de ${person.name} disponible"
                     isVisible = true
                 }
             } else {

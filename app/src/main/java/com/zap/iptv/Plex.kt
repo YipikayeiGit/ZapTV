@@ -828,6 +828,69 @@ object Plex {
     }
 
     /** Películas de un actor o director en esa biblioteca de Plex. */
+    /**
+     * Buscar actores y directores en los servidores de Plex (con sus fotos).
+     * Una persona que sale en varias bibliotecas se junta en una sola, con todas sus referencias.
+     */
+    fun searchPeople(query: String): List<Person> {
+        val found = LinkedHashMap<String, Person>()
+        for (s in servers.values) {
+            val j = runCatching {
+                JSONObject(
+                    Http.get(
+                        "${s.uri}/hubs/search?query=${URLEncoder.encode(query, "UTF-8")}&limit=12&includeCollections=0",
+                        headers(s.token), timeout = 12_000,
+                    )
+                )
+            }.getOrNull() ?: continue
+            val hubs = j.optJSONObject("MediaContainer")?.optJSONArray("Hub") ?: continue
+            for (h in 0 until hubs.length()) {
+                val hub = hubs.optJSONObject(h) ?: continue
+                val kind = hub.optString("type").ifEmpty { hub.optString("hubIdentifier") }
+                if (kind != "actor" && kind != "director") continue
+                val entries = hub.optJSONArray("Directory") ?: hub.optJSONArray("Metadata") ?: continue
+                for (i in 0 until entries.length()) {
+                    val e = entries.optJSONObject(i) ?: continue
+                    val name = e.str("tag") ?: e.str("title") ?: continue
+                    val id = e.str("filter")?.substringAfter('=')?.takeIf { it.isNotBlank() }
+                        ?: e.str("id") ?: e.str("tagKey") ?: continue
+                    val section = e.str("librarySectionID") ?: continue
+                    val photo = e.str("thumb")?.let { t -> if (t.startsWith("http")) t else poster(s, t) }
+                    val key = "$kind|${name.lowercase()}"
+                    val prev = found[key]
+                    found[key] = if (prev == null) {
+                        Person(name, if (kind == "director") "Dirección" else "Reparto", photo, id, kind, s.id, section)
+                    } else {
+                        prev.copy(photo = prev.photo ?: photo, more = prev.more + Triple(s.id, section, id))
+                    }
+                }
+            }
+        }
+        // Primero quien más se parece a lo escrito
+        val q = query.lowercase()
+        return found.values.sortedByDescending { p ->
+            val n = p.name.lowercase()
+            (if (n.startsWith(q)) 2 else 0) + (if (n.split(' ').any { it.startsWith(q) }) 1 else 0)
+        }
+    }
+
+    /** Claves de Plex (servidor/clave) de todo lo que tiene esta persona: películas y series. */
+    fun keysByPerson(p: Person): List<String> {
+        val refs = listOfNotNull(
+            if (p.server != null && p.section != null && p.id != null) Triple(p.server, p.section, p.id) else null,
+        ) + p.more
+        val out = ArrayList<String>()
+        for ((server, section, id) in refs) {
+            val s = servers[server] ?: continue
+            val arr = runCatching {
+                JSONObject(Http.get("${s.uri}/library/sections/$section/all?${p.kind}=$id", headers(s.token), timeout = 30_000))
+                    .optJSONObject("MediaContainer")?.optJSONArray("Metadata")
+            }.getOrNull() ?: continue
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("ratingKey")?.let { out += "$server/$it" }
+        }
+        return out
+    }
+
     fun byPerson(p: Person): List<Movie> {
         val s = servers[p.server ?: return emptyList()] ?: return emptyList()
         val section = p.section ?: return emptyList()
