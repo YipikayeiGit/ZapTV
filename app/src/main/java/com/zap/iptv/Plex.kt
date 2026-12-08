@@ -340,6 +340,7 @@ object Plex {
                             ),
                             x.summary, x.added, rating, genres, altTitles = alts,
                             art = x.art?.let { still(s, it) },
+                            age = Ages.normalize(x.contentRating),
                         )
                     } else {
                         shows += Show(
@@ -347,6 +348,7 @@ object Plex {
                             added = x.added, rating = rating, genres = genres, extIds = x.extIds.toList(),
                             altTitles = alts,
                             art = x.art?.let { still(s, it) },
+                            age = Ages.normalize(x.contentRating),
                         )
                     }
                 }
@@ -364,6 +366,7 @@ object Plex {
         var guid: String? = null
         var title: String? = null
         var originalTitle: String? = null
+        var contentRating: String? = null
         var year = 0
         var thumb: String? = null
         var art: String? = null
@@ -439,6 +442,7 @@ object Plex {
                 "Guid" -> r.eachObject { name -> if (name == "id") r.strOrNull()?.let { x.extIds += it } else r.skipValue() }
                 "title" -> x.title = r.strOrNull()
                 "originalTitle" -> x.originalTitle = r.strOrNull()
+                "contentRating" -> x.contentRating = r.strOrNull()
                 "year" -> x.year = r.numOrZero().toInt()
                 "thumb" -> x.thumb = r.strOrNull()
                 "art" -> x.art = r.strOrNull()

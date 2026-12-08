@@ -82,6 +82,8 @@ interface CatalogItem {
     /** Título y títulos alternativos (original, nombre en Mi lista…) normalizados, para buscar. */
     val searchKeys: List<String>
     val available: Boolean get() = origins.isNotEmpty()
+    /** Edad recomendada en escala española ("TP", "7", "12", "16", "18") o null. */
+    val age: String? get() = null
     val badge: String
         get() = if (!available) "No disponible"
         else Origin.entries.filter { it in origins }.joinToString(" · ") { it.label }
@@ -101,6 +103,7 @@ data class Movie(
     /** Otros títulos (original, en otro idioma…). */
     val altTitles: List<String> = emptyList(),
     override val art: String? = null,
+    override val age: String? = null,
     override val key: String = Titles.key(title),
 ) : CatalogItem {
     override val origins: Set<Origin> get() = sources.mapTo(HashSet()) { it.origin }
@@ -126,6 +129,7 @@ data class Show(
     val extIds: List<String> = emptyList(),
     val altTitles: List<String> = emptyList(),
     override val art: String? = null,
+    override val age: String? = null,
     override val key: String = Titles.key(title),
 ) : CatalogItem {
     override val genreKeys: Set<String> by lazy { genres.mapTo(HashSet()) { Titles.genreKey(it) } }
@@ -458,6 +462,7 @@ object Merge {
                     extIds = (o.extIds + m.extIds).distinct(),
                     altTitles = alts(o.title, o.altTitles, m.title, m.altTitles),
                     art = o.art ?: m.art,
+                    age = o.age ?: m.age,
                 )
             } else {
                 pos = out.size
@@ -498,6 +503,7 @@ object Merge {
                     quality = Quality.best(listOf(o.quality, s.quality)),
                     extIds = (o.extIds + s.extIds).distinct(),
                     altTitles = alts(o.title, o.altTitles, s.title, s.altTitles),
+                    age = o.age ?: s.age,
                     art = o.art ?: s.art,
                 )
             } else {

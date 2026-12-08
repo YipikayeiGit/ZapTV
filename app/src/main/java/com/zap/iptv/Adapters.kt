@@ -195,6 +195,7 @@ class PosterAdapter(
         val title: TextView = v.findViewById(R.id.title)
         val year: TextView = v.findViewById(R.id.year)
         val quality: TextView = v.findViewById(R.id.quality)
+        val age: TextView = v.findViewById(R.id.age)
         val progressTrack: View = v.findViewById(R.id.progressTrack)
         val progressFill: View = v.findViewById(R.id.progressFill)
         val progressRest: View = v.findViewById(R.id.progressRest)
@@ -288,6 +289,14 @@ class PosterAdapter(
             h.kind.visibility = View.GONE
         }
         val q = it.quality
+        val a = it.age
+        h.age.visibility = if (a != null) View.VISIBLE else View.GONE
+        if (a != null) {
+            h.age.text = a
+            h.age.background = Ages.badge(a, h.itemView.resources.displayMetrics.density)
+            // El amarillo se lee mejor con texto oscuro
+            h.age.setTextColor(if (a == "12") 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt())
+        }
         h.quality.text = q ?: ""
         h.quality.visibility = if (q != null) View.VISIBLE else View.GONE
         h.ph.text = it.title
