@@ -34,13 +34,24 @@ object Http {
             b.copyOf(n)
         }
         val text = String(head, Charsets.ISO_8859_1)
-        when {
-            head.isEmpty() -> "el servidor responde pero no envía vídeo"
-            text.startsWith("#EXTM3U") -> "el servidor responde (emisión HLS); el fallo está en la reproducción"
-            head[0] == 0x47.toByte() -> "el servidor responde y envía vídeo (TS); el fallo está en la reproducción"
-            text.trimStart().startsWith("<") -> "el servidor devuelve una página en vez de vídeo (canal caído o bloqueado)"
-            else -> "el servidor responde (${head.size} bytes)"
+        // TS aunque no empiece justo en un paquete (directo cogido a mitad): 0x47 cada 188 bytes
+        val tsAt = (0 until minOf(188, head.size)).firstOrNull { i ->
+            (0 until 3).all { k -> i + k * 188 < head.size && head[i + k * 188] == 0x47.toByte() }
         }
+        val kind = when {
+            head.isEmpty() -> "no envía nada"
+            text.startsWith("#EXTM3U") -> "emisión HLS"
+            tsAt != null -> "vídeo TS"
+            text.startsWith("FLV") -> "vídeo FLV"
+            text.length > 8 && text.substring(4, 8) == "ftyp" -> "vídeo MP4"
+            text.trimStart().startsWith("<") -> "una página web en vez de vídeo"
+            text.trimStart().startsWith("{") || text.trimStart().startsWith("[") -> "un mensaje de datos en vez de vídeo"
+            else -> "algo que no es vídeo reconocible"
+        }
+        // Lo que manda el servidor, tal cual (texto legible y primeros bytes), para saber qué es
+        val preview = text.take(90).map { c -> if (c.code in 32..126 || c in "áéíóúñÁÉÍÓÚÑ") c else '·' }.joinToString("")
+        val hex = head.take(12).joinToString(" ") { "%02X".format(it) }
+        "el servidor envía $kind · $hex · «$preview»"
     } catch (e: HttpException) {
         "el proveedor rechaza la conexión (HTTP ${e.code})"
     } catch (e: java.net.UnknownHostException) {
