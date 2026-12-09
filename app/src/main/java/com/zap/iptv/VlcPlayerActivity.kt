@@ -58,7 +58,8 @@ class VlcPlayerActivity : AppCompatActivity() {
             return
         }
         item = it
-        startAt = Sofa.pendingStart?.also { Sofa.pendingStart = null }
+        liveIndex = intent.getIntExtra(EXTRA_LIVE_INDEX, -1)
+        startAt = if (live) 0L else Sofa.pendingStart?.also { Sofa.pendingStart = null }
             ?: intent.getLongExtra(EXTRA_START, -1L).takeIf { s -> s >= 0 }
             ?: if (it.fromStart) 0L else it.resumeKey?.let { k -> resume.getLong(k, 0L) } ?: 0L
 
@@ -110,8 +111,13 @@ class VlcPlayerActivity : AppCompatActivity() {
                 MediaPlayer.Event.Buffering -> loading.isVisible = ev.buffering < 100f
                 MediaPlayer.Event.ESAdded -> if (!tracksApplied) handler.postDelayed({ applyLanguages() }, 800)
                 MediaPlayer.Event.EndReached -> {
-                    savePosition(finished = true)
-                    finish()
+                    if (live) {
+                        // Un directo no "termina": se ha cortado, volver a conectar
+                        handler.postDelayed({ if (!isFinishing) switchChannel(0) }, 1_000)
+                    } else {
+                        savePosition(finished = true)
+                        finish()
+                    }
                 }
                 MediaPlayer.Event.EncounteredError -> {
                     loading.isVisible = false
@@ -133,6 +139,29 @@ class VlcPlayerActivity : AppCompatActivity() {
     }
 
     private var hardware = true
+
+    // ---------- TV en directo (cuando el reproductor normal no puede con los canales) ----------
+
+    private var liveIndex = -1
+    private val live get() = liveIndex >= 0
+
+    /** Cambiar de canal: +1 / -1 (0 = volver a conectar el mismo). */
+    private fun switchChannel(step: Int) {
+        val list = Playback.live
+        if (list.isEmpty()) return
+        liveIndex = ((liveIndex + step) % list.size + list.size) % list.size
+        val ch = list[liveIndex]
+        val it = PlayItem(ch.name, ch.url)
+        item = it
+        Playback.item = it
+        started = false
+        tracksApplied = false
+        mp.stop()
+        openMedia(it, hardware)
+        mp.play()
+        showLabel("${liveIndex + 1}  ${ch.name}")
+        findViewById<TextView>(R.id.barTitle).text = ch.name
+    }
     private var sofa: SofaController? = null
 
     private fun setupSofa() {
@@ -162,6 +191,7 @@ class VlcPlayerActivity : AppCompatActivity() {
      */
     private fun sourceUri(it: PlayItem): Uri {
         val remote = Plex.fixUrl(it.url) ?: it.url
+        if (live) return Uri.parse(remote) // un directo no se descarga
         localUrl?.let { return Uri.parse(it) }
         // Siempre que se pueda: el archivo se baja al aparato mientras se ve
         // (si no cabe, LocalCache lo detecta y lo sirve directo de internet)
@@ -205,7 +235,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     private val freezeWatch = object : Runnable {
         override fun run() {
             handler.postDelayed(this, 1_000)
-            if (!::mp.isInitialized || !started || !mp.isPlaying || loading.isVisible || seekOffset != 0L) {
+            if (live || !::mp.isInitialized || !started || !mp.isPlaying || loading.isVisible || seekOffset != 0L) {
                 frozenSecs = 0
                 lastTime = -1L
                 return
@@ -318,6 +348,20 @@ class VlcPlayerActivity : AppCompatActivity() {
         if (sofa?.handleKey(event) == true) {
             swallowed += code
             return true
+        }
+        if (live) {
+            when (code) {
+                // Igual que en el reproductor normal: ↓ siguiente canal, ↑ anterior
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(+1); swallowed += code; return true }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(-1); swallowed += code; return true }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { swallowed += code; return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    showLabel("${liveIndex + 1}  ${item?.title.orEmpty()}")
+                    swallowed += code
+                    return true
+                }
+                KeyEvent.KEYCODE_MENU -> { showTracksMenu(); swallowed += code; return true }
+            }
         }
         val handled = when (code) {
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekStep(+1); true }
@@ -572,6 +616,7 @@ class VlcPlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_START = "start"
+        const val EXTRA_LIVE_INDEX = "live_index"
         private val OLD_CODECS = Regex("avi|mpeg4|msmpeg|divx|xvid|wmv|vc1|mpeg2|h263")
     }
 }

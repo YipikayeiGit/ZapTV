@@ -410,6 +410,21 @@ class PlayerActivity : AppCompatActivity() {
         return true
     }
 
+    /** Pasar la TV en directo al reproductor alternativo (VLC), en el mismo canal. */
+    private fun liveInVlc(): Boolean {
+        if (isFinishing || channels.isEmpty()) return false
+        val ch = channels[index]
+        Playback.item = PlayItem(ch.name, ch.url)
+        startActivity(Intent(this, VlcPlayerActivity::class.java).putExtra(VlcPlayerActivity.EXTRA_LIVE_INDEX, index))
+        finish()
+        return true
+    }
+
+    private fun liveReason(error: PlaybackException): String {
+        val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return if (http != null) "el proveedor ha rechazado el canal (error $http)" else error.errorCodeName
+    }
+
     private fun handleError(error: PlaybackException) {
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             player.seekToDefaultPosition()
@@ -417,9 +432,22 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         if (live) {
-            // Muchas URLs IPTV son HLS sin extensión .m3u8: reintentar como HLS
-            if (!triedHls) playChannel(index, forceHls = true)
-            else showLabel("No se puede reproducir · ${channels[index].name}", sticky = true)
+            val rejected = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            val decoder = error.errorCode in setOf(
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+            )
+            when {
+                // Muchas URLs IPTV son HLS sin extensión .m3u8: reintentar como HLS
+                !triedHls && !decoder && !rejected -> playChannel(index, forceHls = true)
+                // Este aparato no puede con el formato de los canales: abrir el directo en VLC
+                !rejected && liveInVlc() -> return
+                else -> showLabel("No se puede reproducir · ${channels[index].name} · ${liveReason(error)}", sticky = true)
+            }
             return
         }
         // Corte de conexión o rechazo puntual del servidor a mitad de capítulo:
