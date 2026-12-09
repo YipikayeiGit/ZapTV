@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -121,7 +122,14 @@ class VlcPlayerActivity : AppCompatActivity() {
                 }
                 MediaPlayer.Event.EncounteredError -> {
                     loading.isVisible = false
-                    showLabel("No se puede reproducir este archivo ni con el reproductor alternativo.", sticky = true)
+                    val what = if (live) "este canal" else "este archivo"
+                    showLabel("No se puede reproducir $what ni con el reproductor alternativo · comprobando…", sticky = true)
+                    // Averiguar por qué, para no adivinar
+                    val url = item?.url?.let { u -> Plex.fixUrl(u) ?: u }
+                    if (url != null && url.startsWith("http")) lifecycleScope.launch {
+                        val why = withContext(Dispatchers.IO) { Http.probe(url) }
+                        if (!isFinishing) showLabel("No se puede reproducir $what · $why", sticky = true)
+                    }
                 }
             }
         }

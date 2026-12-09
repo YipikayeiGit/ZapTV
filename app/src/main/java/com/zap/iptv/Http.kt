@@ -18,6 +18,43 @@ class HttpException(val code: Int) : IOException("HTTP $code")
 object Http {
     const val UA = "Mozilla/5.0 (Linux; Android) ZapIPTV/1.2"
 
+    /**
+     * Diagnóstico de un enlace de vídeo: intenta leer el principio y dice qué pasa,
+     * en palabras normales (para enseñarlo cuando algo no se puede reproducir).
+     */
+    fun probe(url: String): String = try {
+        val head = open("GET", url, mapOf("Range" to "bytes=0-4095"), 10_000) { inp ->
+            val b = ByteArray(4096)
+            var n = 0
+            while (n < b.size) {
+                val r = inp.read(b, n, b.size - n)
+                if (r < 0) break
+                n += r
+            }
+            b.copyOf(n)
+        }
+        val text = String(head, Charsets.ISO_8859_1)
+        when {
+            head.isEmpty() -> "el servidor responde pero no envía vídeo"
+            text.startsWith("#EXTM3U") -> "el servidor responde (emisión HLS); el fallo está en la reproducción"
+            head[0] == 0x47.toByte() -> "el servidor responde y envía vídeo (TS); el fallo está en la reproducción"
+            text.trimStart().startsWith("<") -> "el servidor devuelve una página en vez de vídeo (canal caído o bloqueado)"
+            else -> "el servidor responde (${head.size} bytes)"
+        }
+    } catch (e: HttpException) {
+        "el proveedor rechaza la conexión (HTTP ${e.code})"
+    } catch (e: java.net.UnknownHostException) {
+        "este aparato no encuentra el servidor (DNS): puede ser un bloqueo de la operadora"
+    } catch (e: java.net.SocketTimeoutException) {
+        "el servidor no contesta (tiempo agotado): puede ser un bloqueo de la operadora o de la red"
+    } catch (e: java.net.ConnectException) {
+        "no se puede conectar con el servidor: puede ser un bloqueo de la operadora o de la red"
+    } catch (e: javax.net.ssl.SSLException) {
+        "fallo de conexión segura (${e.message})"
+    } catch (e: Exception) {
+        "error de conexión (${e.message ?: e.javaClass.simpleName})"
+    }
+
     fun get(url: String, headers: Map<String, String> = emptyMap(), timeout: Int = 20_000): String =
         open("GET", url, headers, timeout) { it.readBytes() }.toString(Charsets.UTF_8)
 
