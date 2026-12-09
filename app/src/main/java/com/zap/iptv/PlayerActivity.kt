@@ -441,7 +441,12 @@ class PlayerActivity : AppCompatActivity() {
                 "Este dispositivo no puede reproducir el formato original de este archivo"
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
                 val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
-                "El servidor no responde bien (error ${http ?: "HTTP"}) · prueba de nuevo en un rato"
+                if (live && http != null && http in setOf(401, 403, 405, 406, 429, 456, 458, 509, 551, 884)) {
+                    // Las listas IPTV suelen permitir 1 o 2 conexiones a la vez
+                    "El proveedor ha rechazado el canal (error $http) · suele pasar cuando la lista ya se está usando en otra tele a la vez"
+                } else {
+                    "El servidor no responde bien (error ${http ?: "HTTP"}) · prueba de nuevo en un rato"
+                }
             }
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
