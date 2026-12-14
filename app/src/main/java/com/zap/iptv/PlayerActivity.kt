@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -200,14 +201,22 @@ class PlayerActivity : AppCompatActivity() {
         index = ((i % size) + size) % size
         triedHls = forceHls
         val ch = channels[index]
-        val url = if (forceHls && ch.url.endsWith(".ts")) ch.url.dropLast(3) + ".m3u8" else ch.url
-        val mi = MediaItem.Builder().setUri(url).apply {
-            if (forceHls) setMimeType(MimeTypes.APPLICATION_M3U8)
-        }.build()
-        player.setMediaItem(mi)
-        player.prepare()
-        player.playWhenReady = true
+        val raw = if (forceHls && ch.url.endsWith(".ts")) ch.url.dropLast(3) + ".m3u8" else ch.url
         if (!forceHls) showLabel("${index + 1}  ${ch.name}")
+        val want = index
+        channelJob?.cancel()
+        channelJob = lifecycleScope.launch {
+            // Dirección final resuelta por la app (redirecciones y https que la tele no sabe abrir)
+            val url = withContext(Dispatchers.IO) { Http.resolve(raw) }
+            if (want != index || isFinishing) return@launch
+            liveUrl = url
+            val mi = MediaItem.Builder().setUri(url).apply {
+                if (forceHls) setMimeType(MimeTypes.APPLICATION_M3U8)
+            }.build()
+            player.setMediaItem(mi)
+            player.prepare()
+            player.playWhenReady = true
+        }
     }
 
     // ---------- Pelis y series ----------
@@ -411,10 +420,13 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Pasar la TV en directo al reproductor alternativo (VLC), en el mismo canal. */
+    private var channelJob: Job? = null
+    private var liveUrl: String? = null
+
     private fun liveInVlc(): Boolean {
         if (isFinishing || channels.isEmpty()) return false
         val ch = channels[index]
-        Playback.item = PlayItem(ch.name, ch.url)
+        Playback.item = PlayItem(ch.name, liveUrl ?: ch.url)
         startActivity(Intent(this, VlcPlayerActivity::class.java).putExtra(VlcPlayerActivity.EXTRA_LIVE_INDEX, index))
         finish()
         return true

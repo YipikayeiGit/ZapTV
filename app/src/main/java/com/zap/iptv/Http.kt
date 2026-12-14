@@ -126,6 +126,53 @@ object Http {
         throw IOException("Demasiadas redirecciones")
     }
 
+    /**
+     * Dirección final de un vídeo IPTV, siguiendo las redirecciones como lo hace la app
+     * (y no como los reproductores): si el servidor manda a un https que este aparato no sabe
+     * abrir (certificados o TLS que una tele antigua no entiende, o "https" falso en un puerto
+     * http), se queda con la versión http, que es la que sí funciona. Si algo falla, la original.
+     */
+    fun resolve(url: String): String {
+        if (!url.startsWith("http")) return url
+        var u = URL(url)
+        repeat(6) {
+            val c = (u.openConnection() as HttpURLConnection)
+            try {
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 8_000
+                c.readTimeout = 8_000
+                c.setRequestProperty("User-Agent", UA)
+                c.setRequestProperty("Range", "bytes=0-0")
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: return u.toString()
+                    u = plainIfFakeTls(u, URL(u, loc))
+                    return@repeat
+                }
+                return u.toString()
+            } catch (e: javax.net.ssl.SSLException) {
+                if (u.protocol != "https") return url
+                // El https no se puede abrir aquí: probar lo mismo sin cifrar
+                val plain = URL("http", u.host, if (u.port == 443) -1 else u.port, u.file)
+                return runCatching {
+                    val p = plain.openConnection() as HttpURLConnection
+                    p.connectTimeout = 8_000
+                    p.readTimeout = 8_000
+                    p.setRequestProperty("User-Agent", UA)
+                    p.setRequestProperty("Range", "bytes=0-0")
+                    val ok = p.responseCode in 200..399
+                    p.disconnect()
+                    if (ok) plain.toString() else url
+                }.getOrDefault(url)
+            } catch (e: Exception) {
+                return url
+            } finally {
+                c.disconnect()
+            }
+        }
+        return u.toString()
+    }
+
     /** Redirección de http a https en un puerto que no es el de https (8080, 25461…): se queda en http. */
     private fun plainIfFakeTls(from: URL, to: URL): URL =
         if (from.protocol == "http" && to.protocol == "https" && to.port != -1 && to.port != 443) URL("http", to.host, to.port, to.file)

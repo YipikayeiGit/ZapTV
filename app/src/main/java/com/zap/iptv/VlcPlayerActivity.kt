@@ -159,16 +159,21 @@ class VlcPlayerActivity : AppCompatActivity() {
         if (list.isEmpty()) return
         liveIndex = ((liveIndex + step) % list.size + list.size) % list.size
         val ch = list[liveIndex]
-        val it = PlayItem(ch.name, ch.url)
-        item = it
-        Playback.item = it
-        started = false
-        tracksApplied = false
-        mp.stop()
-        openMedia(it, hardware)
-        mp.play()
         showLabel("${liveIndex + 1}  ${ch.name}")
         findViewById<TextView>(R.id.barTitle).text = ch.name
+        val want = liveIndex
+        lifecycleScope.launch {
+            val url = withContext(Dispatchers.IO) { Http.resolve(ch.url) }
+            if (want != liveIndex || isFinishing) return@launch
+            val it = PlayItem(ch.name, url)
+            item = it
+            Playback.item = it
+            started = false
+            tracksApplied = false
+            mp.stop()
+            openMedia(it, hardware)
+            mp.play()
+        }
     }
     private var sofa: SofaController? = null
 

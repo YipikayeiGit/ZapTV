@@ -557,7 +557,8 @@ class DetailActivity : AppCompatActivity() {
             val playItem = try {
                 withContext(Dispatchers.IO) {
                     if (src.origin == Origin.IPTV) {
-                        PlayItem(title, src.url!!, resumeKey = resumeKey, fromStart = fromStart)
+                        // La dirección final la resuelve la app (algunas teles no pueden con las redirecciones del proveedor)
+                        PlayItem(title, Http.resolve(src.url!!), resumeKey = resumeKey, fromStart = fromStart)
                     } else {
                         // Comprobar que el servidor responde (o buscar su dirección nueva) antes de abrir
                         Plex.ensure(src.plexServer!!) ?: throw IOException("el servidor de Plex no responde ahora")
