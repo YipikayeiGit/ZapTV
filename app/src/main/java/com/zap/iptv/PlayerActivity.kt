@@ -326,6 +326,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private var sofa: SofaController? = null
     private var sofaApplying = false
+    private var expectPwr: Boolean? = null
+    private var expectSeek = false
 
     /** Órdenes al reproductor que no son tuyas (no se avisan a la otra tele). */
     private inline fun quiet(block: () -> Unit) {
@@ -340,22 +342,44 @@ class PlayerActivity : AppCompatActivity() {
             override fun position() = player.currentPosition
             override fun isPlaying() = player.playWhenReady
             override fun isBuffering() = player.playbackState == Player.STATE_BUFFERING
-            override fun play() = quiet { player.play() }
-            override fun pause() = quiet { player.pause() }
+            // Órdenes del modo sofá: se apunta lo que se espera para que el aviso de ExoPlayer
+            // (que a veces llega más tarde) no se tome por una pulsación tuya
+            override fun play() {
+                if (player.playWhenReady) return
+                expectPwr = true
+                quiet { player.play() }
+            }
+            override fun pause() {
+                if (!player.playWhenReady) return
+                expectPwr = false
+                quiet { player.pause() }
+            }
             override fun seek(ms: Long) = quiet {
-                if (player.isCurrentMediaItemSeekable) player.seekTo(ms.coerceAtLeast(0))
+                if (player.isCurrentMediaItemSeekable) {
+                    expectSeek = true
+                    player.seekTo(ms.coerceAtLeast(0))
+                }
             }
             override fun setRate(rate: Float) = player.setPlaybackSpeed(rate)
         })
         sofa = c
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (expectPwr == playWhenReady) {
+                    expectPwr = null
+                    return
+                }
                 if (sofaApplying || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) return
                 if (playWhenReady) c.userPlayRequested() else c.userPaused()
             }
 
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-                if (!sofaApplying && reason == Player.DISCONTINUITY_REASON_SEEK) c.userSeeked(new.positionMs)
+                if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+                if (expectSeek) {
+                    expectSeek = false
+                    return
+                }
+                if (!sofaApplying) c.userSeeked(new.positionMs)
             }
         })
     }

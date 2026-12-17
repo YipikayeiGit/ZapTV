@@ -50,6 +50,11 @@ class SofaController(private val act: Activity, root: FrameLayout, private val p
     private var rateSet = 1f
     private var released = false
 
+    /** Quién ha pausado: solo esa tele puede volver a darle al play. */
+    private var pausedByMe = false
+    private var pausedByOther = false
+    private var lastPing = 0L
+
     private val badge = pill(13f, "#CC000000", Color.WHITE)
     private val notice = pill(16f, "#E6000000", Color.WHITE)
     private val countdown = TextView(act).apply {
@@ -95,6 +100,8 @@ class SofaController(private val act: Activity, root: FrameLayout, private val p
             handler.postDelayed(this, 1_000)
             val n = if (Sofa.peerOnline) 2 else 1
             badge.text = "🛋 ${Sofa.code} · ${if (n == 2) "2 teles" else "esperando a la otra tele"}"
+            // El indicador solo se ve en pausa (y en la cuenta atrás), no tapando la peli
+            badge.visibility = if (!p.isPlaying() || counting) View.VISIBLE else View.GONE
             if (!ready) {
                 playingSecs = if (p.isPlaying() && !p.isBuffering()) playingSecs + 1 else 0
                 if (playingSecs >= 2) {
@@ -124,6 +131,8 @@ class SofaController(private val act: Activity, root: FrameLayout, private val p
         if (!ready) return
         lastAction = now()
         cancelCountdown()
+        pausedByMe = true
+        pausedByOther = false
         Sofa.send("pause") { put("p", canon()) }
         val reasons = REASONS
         MaterialAlertDialogBuilder(act)
@@ -141,6 +150,16 @@ class SofaController(private val act: Activity, root: FrameLayout, private val p
         }
         lastAction = now()
         p.pause()
+        // Ha pausado la otra tele: solo ella puede reanudar; desde aquí se le pregunta "¿Estás ya?"
+        if (pausedByOther) {
+            if (now() - lastPing > 4_000) {
+                lastPing = now()
+                Sofa.send("ping")
+                show("🔔 Le has preguntado a la otra tele si está ya · solo puede reanudar quien ha pausado", 4_000)
+            }
+            return
+        }
+        if (counting) return
         val at = canon()
         Sofa.send("cd") { put("p", at) }
         startCountdown(at)
@@ -179,9 +198,16 @@ class SofaController(private val act: Activity, root: FrameLayout, private val p
                 p.pause()
                 align(j.optLong("p"), 1_500)
                 autoPaused = false
-                show("⏸ La otra tele ha pausado", 0)
+                pausedByOther = true
+                pausedByMe = false
+                show("⏸ La otra tele ha pausado · cuando vuelva, le dará al play", 0)
             }
-            "reason" -> show("⏸ La otra tele ha pausado · ${j.optString("r")}", 0)
+            "ping" -> {
+                // La otra tele pregunta si ya estás: aviso con sonido
+                tones?.startTone(ToneGenerator.TONE_PROP_ACK, 600)
+                show("🔔 La otra tele pregunta: ¿Estás ya? · dale al play cuando vuelvas", 6_000)
+            }
+            "reason" -> show("⏸ La otra tele ha pausado · ${j.optString("r")} · cuando vuelva, le dará al play", 0)
             "cd" -> startCountdown(j.optLong("p"))
             "seek" -> {
                 align(j.optLong("p"), 0)
@@ -248,6 +274,8 @@ class SofaController(private val act: Activity, root: FrameLayout, private val p
     private fun startCountdown(at: Long) {
         cancelCountdown()
         counting = true
+        pausedByMe = false
+        pausedByOther = false
         autoPaused = false
         hideNotice()
         p.pause()
