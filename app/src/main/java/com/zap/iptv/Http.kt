@@ -74,7 +74,7 @@ object Http {
 
     /** Lee la respuesta sin cargarla entera en memoria. */
     fun <T> stream(url: String, headers: Map<String, String> = emptyMap(), timeout: Int = 60_000, body: (InputStream) -> T): T =
-        open("GET", url, headers, timeout, body)
+        open("GET", url, headers, timeout, body = body)
 
     fun put(url: String, headers: Map<String, String> = emptyMap(), timeout: Int = 20_000): String =
         open("PUT", url, headers, timeout) { it.readBytes() }.toString(Charsets.UTF_8)
