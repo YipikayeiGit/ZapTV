@@ -90,6 +90,7 @@ object Trackly {
     private fun forget(ctx: Context) {
         prefs(ctx).edit().clear().apply()
         items = emptyList()
+        Remote.stop()
     }
 
     // ---------- Vincular ----------
@@ -122,6 +123,7 @@ object Trackly {
         val link = r.str("linkId") ?: return false
         prefs(ctx).edit().clear().putString("link", link).putString("device", defaultName()).apply()
         items = emptyList()
+        Remote.start(ctx.applicationContext)
         return true
     }
 
@@ -309,6 +311,7 @@ object Trackly {
         saveGuidKeys(ctx, gk.filterValues { it in keys })
         saveItems(ctx, remote)
         runCatching { reportAvailability(ctx) }
+        runCatching { uploadCatalog(ctx) }
         plexChanged || before != items
     }
 
@@ -348,6 +351,57 @@ object Trackly {
             if (r.optBoolean("revoked")) { forget(ctx); return }
             r.optJSONArray("items")?.let { a -> parse(a).takeIf { it.isNotEmpty() }?.let { saveItems(ctx, it) } }
         }
+    }
+
+    // ---------- Lo que tiene esta tele, para "Dónde verla" en Trackly ----------
+
+    /**
+     * Índice compacto: "m603=p4,ih;t1399=i" → película 603 en Plex 4K e IPTV HD; serie 1399 en IPTV.
+     * Solo se sube cuando cambia (o una vez al día).
+     */
+    private fun uploadCatalog(ctx: Context) {
+        val link = linkId(ctx) ?: return
+        if (Catalog.movies.isEmpty() && Catalog.shows.isEmpty()) return
+        fun q(list: List<SourceRef>) = when (Quality.best(list.map { it.quality })) {
+            "4K" -> "4"
+            "HD" -> "h"
+            else -> ""
+        }
+        val out = java.util.TreeMap<String, String>()
+        fun addAll(list: List<CatalogItem>, prefix: Char) {
+            for (it in list) {
+                if (!it.available) continue
+                val id = tmdbOf(it) ?: continue
+                val (plexQ, iptvQ) = if (it is Movie) {
+                    q(it.sources.filter { s -> s.origin == Origin.PLEX }) to q(it.sources.filter { s -> s.origin == Origin.IPTV })
+                } else {
+                    val one = when (it.quality) { "4K" -> "4"; "HD" -> "h"; else -> "" }
+                    one to one
+                }
+                val parts = listOfNotNull(
+                    ("p$plexQ").takeIf { _ -> Origin.PLEX in it.origins },
+                    ("i$iptvQ").takeIf { _ -> Origin.IPTV in it.origins },
+                )
+                if (parts.isNotEmpty()) out["$prefix$id"] = parts.joinToString(",")
+            }
+        }
+        addAll(Catalog.movies, 'm')
+        addAll(Catalog.shows, 't')
+        val idx = out.entries.joinToString(";") { "${it.key}=${it.value}" }.take(890_000)
+        val hash = idx.hashCode().toString()
+        val p = prefs(ctx)
+        val fresh = System.currentTimeMillis() - p.getLong("catalogAt", 0L) < 24 * 60 * 60 * 1000L
+        if (fresh && p.getString("catalogHash", null) == hash) return
+        val r = call("catalog", JSONObject().put("link", link).put("idx", idx).put("count", out.size))
+        if (r.optBoolean("revoked")) { forget(ctx); return }
+        if (r.optBoolean("ok")) p.edit().putString("catalogHash", hash).putLong("catalogAt", System.currentTimeMillis()).apply()
+    }
+
+    /** El título que pide Trackly (por su id de TMDB, o por título y año). */
+    fun find(type: String, tmdbId: Int?, title: String, year: Int?): CatalogItem? {
+        val show = type == "tv"
+        val w = WatchItem(null, title, year, if (show) "show" else "movie", extIds = listOfNotNull(tmdbId?.let { "tmdb://$it" }))
+        return Watch.Index(if (show) Catalog.shows else Catalog.movies).find(w)?.takeIf { it.available }
     }
 
     // ---------- Para la pantalla ----------

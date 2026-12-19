@@ -622,6 +622,7 @@ class MainActivity : AppCompatActivity() {
             refresh()
         }
         syncTrackly()
+        Remote.ensure(this)
     }
 
     override fun onPause() {

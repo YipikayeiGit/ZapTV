@@ -88,6 +88,7 @@ class DetailActivity : AppCompatActivity() {
             }
         }
 
+        remotePlay = intent.getBooleanExtra(EXTRA_REMOTE_PLAY, false)
         when (val x = item) {
             is Movie -> showMovie(x)
             is Show -> showSeries(x)
@@ -96,6 +97,11 @@ class DetailActivity : AppCompatActivity() {
         sofaEp = intent.getIntExtra(EXTRA_SOFA_SEASON, -2).takeIf { it != -2 }
             ?.let { it to intent.getIntExtra(EXTRA_SOFA_EPISODE, -1) }
         val m = item as? Movie
+        if (remotePlay && m != null) {
+            remotePlay = false
+            val sorted = m.sources.sortedBy { it.origin.ordinal }
+            sorted.firstOrNull()?.let { src -> startPlayback(m.title, src, "movie:${m.key}", fromStart = false, others = sorted) }
+        }
         if (sofaEp != null && m != null) {
             sofaEp = null
             m.sources.sortedBy { it.origin.ordinal }.firstOrNull()?.let { src ->
@@ -105,10 +111,13 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private var sofaEp: Pair<Int, Int>? = null
+    private var remotePlay = false
 
     companion object {
         const val EXTRA_SOFA_SEASON = "sofa_season"
         const val EXTRA_SOFA_EPISODE = "sofa_episode"
+        /** Abierta desde Trackly ("ver en la tele"): reproducir por donde ibas. */
+        const val EXTRA_REMOTE_PLAY = "remote_play"
     }
 
     /** Año · duración · valoración · clasificación · géneros · fuentes */
@@ -386,6 +395,13 @@ class DetailActivity : AppCompatActivity() {
                     Toast.makeText(this@DetailActivity, "No tienes ese capítulo en tu Zap", Toast.LENGTH_LONG).show()
                 } else {
                     startPlayback("${s.title} · T${ep.season}E${ep.number}", src, epKey(ep), fromStart = true, others = ep.sources)
+                }
+            }
+            if (remotePlay) {
+                remotePlay = false
+                val src = target.sources.sortedBy { it.origin.ordinal }.firstOrNull()
+                if (src != null) {
+                    startPlayback("${s.title} · T${target.season}E${target.number}", src, epKey(target), fromStart = false, others = target.sources)
                 }
             }
         }
