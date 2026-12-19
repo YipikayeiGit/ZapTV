@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Plex.init(this)
+        Trackly.load(this)
         setContentView(R.layout.activity_main)
         backdrop = Backdrop(this)
         hero = findViewById(R.id.hero)
@@ -497,6 +498,10 @@ class MainActivity : AppCompatActivity() {
                 if (at > 0 && shows.containsKey(show.key)) entries += show to at
             }
         }
+        // Títulos de Mi lista que estaban sin fuentes y ya han llegado (NUEVO ESTRENO)
+        for ((item, at) in Trackly.estrenos(this)) {
+            if ((item is Show && t != Tab.MOVIES) || (item is Movie && t != Tab.SHOWS)) entries += item to at
+        }
         return entries.sortedByDescending { it.second }.map { it.first }.distinct().take(25)
     }
 
@@ -616,6 +621,7 @@ class MainActivity : AppCompatActivity() {
         if (query.isEmpty() && (content.adapter === rowsAdapter || tab == Tab.WATCH)) {
             refresh()
         }
+        syncTrackly()
     }
 
     override fun onPause() {
@@ -642,11 +648,11 @@ class MainActivity : AppCompatActivity() {
         emptyText.text = when {
             !nothing -> "Sin resultados"
             tab == Tab.LIVE -> "Añade una lista IPTV para ver canales"
-            tab == Tab.WATCH && !Plex.loggedIn -> "Conecta tu cuenta de Plex para ver tu lista"
-            tab == Tab.WATCH -> "Tu lista de Plex está vacía.\nAñade títulos desde su ficha."
+            tab == Tab.WATCH && !Plex.loggedIn && !Trackly.linked(this) -> "Conecta tu cuenta de Plex o Trackly para ver tu lista"
+            tab == Tab.WATCH -> "Tu lista está vacía.\nAñade títulos desde su ficha (aquí o en Trackly)."
             else -> "Añade una lista IPTV o conecta Plex"
         }
-        emptyAdd.isVisible = nothing && !(tab == Tab.WATCH && Plex.loggedIn)
+        emptyAdd.isVisible = nothing && !(tab == Tab.WATCH && (Plex.loggedIn || Trackly.linked(this)))
         // Si el foco se ha quedado en algo que ya no se ve, llevarlo al botón
         if (emptyAdd.isShown) {
             val f = currentFocus
@@ -683,6 +689,37 @@ class MainActivity : AppCompatActivity() {
             refresh()
             checkNewEpisodes()
             loadTrending()
+            syncTrackly(force = true)
+        }
+    }
+
+    // ---------- Trackly (Tu lista Zap y avisos de lo que ves) ----------
+
+    private var tracklyJob: Job? = null
+    private var tracklyAt = 0L
+
+    /** Mi lista igual en Zap y en Trackly, y qué títulos de la lista acaban de llegar. */
+    private fun syncTrackly(force: Boolean = false) {
+        if (!Trackly.linked(this)) return
+        if (tracklyJob?.isActive == true) return
+        if (!force && System.currentTimeMillis() - tracklyAt < 2 * 60 * 1000L) return
+        tracklyAt = System.currentTimeMillis()
+        tracklyJob = lifecycleScope.launch {
+            val before = Trackly.estrenos(this@MainActivity).map { it.first.key }.toSet()
+            val changed = withContext(Dispatchers.IO) { runCatching { Trackly.sync(this@MainActivity) }.getOrDefault(false) }
+            val now = Trackly.estrenos(this@MainActivity)
+            val fresh = now.filter { it.first.key !in before }
+            if (changed || fresh.isNotEmpty()) {
+                withContext(Dispatchers.Default) { Catalog.rebuildWatch() }
+                rowsCache.clear()
+                if (query.isEmpty() && tab != Tab.LIVE) refresh()
+            }
+            if (fresh.isNotEmpty()) {
+                toast(
+                    if (fresh.size == 1) "Nuevo estreno de Mi lista: ${fresh[0].first.title} (en Seguir viendo)"
+                    else "${fresh.size} títulos de Mi lista ya se pueden ver (en Seguir viendo)"
+                )
+            }
         }
     }
 
@@ -942,6 +979,7 @@ class MainActivity : AppCompatActivity() {
                     "Subtítulos por defecto\n${Languages.subsLabel(this)}",
                     "Formato de subtítulos\n${SubStyle.summary(this)}",
                     "🛋 Ver en compañía\n" + (Sofa.code?.let { "Sesión $it activa" } ?: "Ver lo mismo a la vez que otra tele"),
+                    "Trackly\n" + (if (Trackly.linked(this)) "Conectado: lo que veas llega a tu bandeja de Trackly" else "Conectar con Trackly"),
                     "Actualizar app\nVersión $version",
                 )
             ) { _, which ->
@@ -952,10 +990,75 @@ class MainActivity : AppCompatActivity() {
                     3 -> pickLanguage(audio = false)
                     4 -> showSubStyle()
                     5 -> showSofa()
+                    6 -> showTrackly()
                     else -> checkUpdate(manual = true)
                 }
             }
             .show()
+    }
+
+    // ---------- Trackly ----------
+
+    private fun showTrackly() {
+        if (Trackly.linked(this)) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Trackly")
+                .setMessage(
+                    "Esta tele está conectada con Trackly.\n\n" +
+                        "• Lo que termines de ver llega a la bandeja «Visto en Zap TV» de Trackly, y allí decides si es tuyo.\n" +
+                        "• Mi lista es la misma que «Tu lista Zap» de Trackly: lo que añadas en una app sale en la otra.\n\n" +
+                        "Zap no guarda tu cuenta ni tu contraseña de Trackly."
+                )
+                .setPositiveButton("Listo", null)
+                .setNegativeButton("Desconectar") { _, _ ->
+                    Trackly.unlink(this)
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.Default) { Catalog.rebuildWatch() }
+                        rowsCache.clear()
+                        refresh()
+                    }
+                    toast("Desconectada de Trackly. Quítala también en Trackly › Ajustes › Zap TV.")
+                }
+                .show()
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Conectar con Trackly")
+            .setMessage("Pidiendo un código…")
+            .setNegativeButton("Cancelar", null)
+            .show()
+        lifecycleScope.launch {
+            val code = withContext(Dispatchers.IO) { runCatching { Trackly.startPairing() }.getOrNull() }
+            if (code == null) {
+                dialog.setMessage("No se pudo pedir un código. Comprueba la conexión a internet e inténtalo de nuevo.")
+                return@launch
+            }
+            val spaced = code.toCharArray().joinToString("  ")
+            dialog.setMessage(
+                "Escribe este código en Trackly:\n\n        $spaced\n\n" +
+                    "En el móvil: Trackly › Ajustes › Zap TV › Conectar.\n\n⌛ Esperando… (caduca en 15 min)"
+            )
+            val until = System.currentTimeMillis() + 15 * 60 * 1000L
+            while (dialog.isShowing && System.currentTimeMillis() < until) {
+                delay(3_000)
+                val r = withContext(Dispatchers.IO) { runCatching { Trackly.pollPairing(this@MainActivity, code) }.getOrDefault(false) }
+                if (r == null) break
+                if (r) {
+                    dialog.dismiss()
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("✓ Conectada con Trackly")
+                        .setMessage(
+                            "A partir de ahora, lo que termines de ver aquí llegará a tu bandeja de Trackly " +
+                                "y Mi lista será la misma en las dos apps."
+                        )
+                        .setPositiveButton("Listo", null)
+                        .show()
+                    syncTrackly(force = true)
+                    return@launch
+                }
+            }
+            if (dialog.isShowing) dialog.setMessage("El código ha caducado. Vuelve a abrir Ajustes › Trackly para pedir otro.")
+        }
     }
 
     // ---------- Ver en compañía ----------

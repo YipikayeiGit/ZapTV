@@ -280,8 +280,14 @@ class PosterAdapter(
             h.progressTrack.requestLayout()
         }
         val fresh = it is Show && Catalog.newEpisodes.any { n -> n.key == it.key }
-        h.badge.text = if (fresh) "NUEVO CAPÍTULO" else it.badge
-        h.badge.setBackgroundResource(if (fresh) R.drawable.bg_badge_new else R.drawable.bg_badge)
+        // Estaba en Mi lista sin fuentes y ya ha llegado
+        val estreno = !fresh && it.available && Trackly.isEstreno(h.itemView.context, it)
+        h.badge.text = when {
+            fresh -> "NUEVO CAPÍTULO"
+            estreno -> "NUEVO ESTRENO"
+            else -> it.badge
+        }
+        h.badge.setBackgroundResource(if (fresh || estreno) R.drawable.bg_badge_new else R.drawable.bg_badge)
         if (showKind) {
             h.kind.text = if (it is Show) "SERIE" else "PELÍCULA"
             h.kind.visibility = View.VISIBLE

@@ -85,7 +85,7 @@ interface CatalogItem {
     /** Edad recomendada en escala española ("TP", "7", "12", "16", "18") o null. */
     val age: String? get() = null
     val badge: String
-        get() = if (!available) "No disponible"
+        get() = if (!available) "Sin fuentes"
         else Origin.entries.filter { it in origins }.joinToString(" · ") { it.label }
 }
 
@@ -233,7 +233,9 @@ object Catalog {
     }
 
     fun rebuildWatch() {
-        val watch = plex.watchlist.filter { it.type == "movie" || it.type == "show" }
+        val plexWatch = plex.watchlist.filter { it.type == "movie" || it.type == "show" }
+        // Con Trackly conectado, también lo que añadiste en Trackly (Tu lista Zap)
+        val watch = Trackly.extraWatch(plexWatch) + plexWatch
         val mIdx = Watch.Index(movies)
         val sIdx = Watch.Index(shows)
         val all = watch.map { w ->

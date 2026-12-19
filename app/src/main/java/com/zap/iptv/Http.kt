@@ -79,6 +79,11 @@ object Http {
     fun put(url: String, headers: Map<String, String> = emptyMap(), timeout: Int = 20_000): String =
         open("PUT", url, headers, timeout) { it.readBytes() }.toString(Charsets.UTF_8)
 
+    /** POST con un cuerpo JSON. */
+    fun postJson(url: String, json: String, timeout: Int = 20_000): String =
+        open("POST", url, mapOf("Content-Type" to "application/json"), timeout, json.toByteArray(Charsets.UTF_8)) { it.readBytes() }
+            .toString(Charsets.UTF_8)
+
     fun download(url: String, file: File, headers: Map<String, String> = emptyMap(), timeout: Int = 90_000) {
         open("GET", url, headers, timeout) { input -> file.outputStream().use { input.copyTo(it) } }
     }
@@ -88,6 +93,7 @@ object Http {
         url: String,
         headers: Map<String, String>,
         timeout: Int,
+        payload: ByteArray? = null,
         body: (InputStream) -> T,
     ): T {
         var u = URL(url)
@@ -101,8 +107,9 @@ object Http {
             for ((k, v) in headers) c.setRequestProperty(k, v)
             if (method == "POST" || method == "PUT") {
                 c.doOutput = true
-                c.setFixedLengthStreamingMode(0)
-                c.outputStream.close()
+                val bytes = payload ?: ByteArray(0)
+                c.setFixedLengthStreamingMode(bytes.size)
+                c.outputStream.use { it.write(bytes) }
             }
             try {
                 val code = c.responseCode

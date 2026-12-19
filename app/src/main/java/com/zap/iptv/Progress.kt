@@ -25,6 +25,8 @@ object Progress {
                 durations(ctx).edit().remove(key).apply()
                 markWatched(ctx, key)
                 times(ctx).edit().putLong(key, now).apply()
+                // Con Trackly conectado, llega a su bandeja "Visto en Zap TV" (allí se decide si es tuyo)
+                runCatching { Trackly.onWatched(ctx.applicationContext, key) }
             }
             pos > 30_000 -> {
                 r.edit().putLong(key, pos).apply()

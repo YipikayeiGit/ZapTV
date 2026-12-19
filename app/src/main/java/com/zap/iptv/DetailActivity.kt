@@ -66,6 +66,8 @@ class DetailActivity : AppCompatActivity() {
             return
         }
         item = sel
+        // Si era un NUEVO ESTRENO de Mi lista, al abrirlo deja de serlo
+        Trackly.seen(this, sel)
         setContentView(if (sel is Movie) R.layout.activity_movie else R.layout.activity_detail)
         // Fondo con la imagen del título, como en Plex
         Backdrop(this).show(sel.art ?: sel.poster, 0)
@@ -453,11 +455,18 @@ class DetailActivity : AppCompatActivity() {
     // ---------- Mi lista de Plex ----------
 
     private fun addWatchlistButton() {
-        if (!Plex.loggedIn) return
+        val withTrackly = Trackly.linked(this)
+        if (!Plex.loggedIn && !withTrackly) return
         val b = addSourceButton("") { }
         b.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
-        fun label(inList: Boolean = Watch.contains(item)) {
-            b.text = if (inList) "✓  En Mi lista de Plex (quitar)" else "＋  Añadir a Mi lista de Plex"
+        val where = when {
+            Plex.loggedIn && withTrackly -> "Mi lista (Plex y Trackly)"
+            Plex.loggedIn -> "Mi lista de Plex"
+            else -> "Mi lista (Trackly)"
+        }
+        fun inAny() = Watch.contains(item) || Trackly.inList(item)
+        fun label(inList: Boolean = inAny()) {
+            b.text = if (inList) "✓  En $where (quitar)" else "＋  Añadir a $where"
         }
         label()
         var busy = false
@@ -465,15 +474,21 @@ class DetailActivity : AppCompatActivity() {
             // Mientras se guarda, más pulsaciones no hacen nada (y el botón no pierde el foco)
             if (busy) return@setOnClickListener
             busy = true
-            val add = !Watch.contains(item)
+            val add = !inAny()
             // Respuesta inmediata: se marca ya, y si Plex falla se deshace
             label(add)
             lifecycleScope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
+                        // Trackly primero (si está conectado): así Mi lista se guarda aunque Plex no tenga el título
+                        if (withTrackly) Trackly.setInList(this@DetailActivity, item, add)
+                        if (!Plex.loggedIn) return@runCatching null
                         val guid = Watch.plexGuid(item)
                             ?: Plex.findGuid(item.title, item.year, item is Show)
-                            ?: throw IOException("no se ha encontrado este título en Plex")
+                        if (guid == null) {
+                            if (withTrackly) return@runCatching null
+                            throw IOException("no se ha encontrado este título en Plex")
+                        }
                         Plex.setWatchlist(guid, add)
                         guid
                     }
@@ -482,7 +497,10 @@ class DetailActivity : AppCompatActivity() {
                 result.onSuccess { guid ->
                     val type = if (item is Show) "show" else "movie"
                     val p = Catalog.plex
-                    val list = if (add) {
+                    val list = if (guid == null) {
+                        // Solo Trackly: si se quita, también fuera de lo que había de Plex con ese título
+                        if (add) p.watchlist else p.watchlist.filter { w -> !(Titles.key(w.title) == item.key && (w.year == null || w.year == item.year)) }
+                    } else if (add) {
                         p.watchlist + WatchItem(guid, item.title, item.year, type, item.poster?.takeIf { it.startsWith("http") })
                     } else {
                         p.watchlist.filter { w ->
