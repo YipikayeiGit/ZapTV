@@ -60,6 +60,7 @@ class VlcPlayerActivity : AppCompatActivity() {
         }
         item = it
         liveIndex = intent.getIntExtra(EXTRA_LIVE_INDEX, -1)
+        liveNeedsResolve = intent.getBooleanExtra(EXTRA_LIVE_RESOLVE, false)
         startAt = if (live) 0L else Sofa.pendingStart?.also { Sofa.pendingStart = null }
             ?: intent.getLongExtra(EXTRA_START, -1L).takeIf { s -> s >= 0 }
             ?: if (it.fromStart) 0L else it.resumeKey?.let { k -> resume.getLong(k, 0L) } ?: 0L
@@ -151,6 +152,8 @@ class VlcPlayerActivity : AppCompatActivity() {
     // ---------- TV en directo (cuando el reproductor normal no puede con los canales) ----------
 
     private var liveIndex = -1
+    /** El reproductor normal tuvo que resolver la dirección para conectar en esta tele. */
+    private var liveNeedsResolve = false
     private val live get() = liveIndex >= 0
 
     /** Cambiar de canal: +1 / -1 (0 = volver a conectar el mismo). */
@@ -163,7 +166,9 @@ class VlcPlayerActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.barTitle).text = ch.name
         val want = liveIndex
         lifecycleScope.launch {
-            val url = withContext(Dispatchers.IO) { Http.resolve(ch.url) }
+            // Igual que el reproductor normal: la dirección de la lista tal cual, salvo que
+            // esta tele necesitara la dirección resuelta por la app para conectar
+            val url = if (liveNeedsResolve) withContext(Dispatchers.IO) { Http.resolve(ch.url) } else ch.url
             if (want != liveIndex || isFinishing) return@launch
             val it = PlayItem(ch.name, url)
             item = it
@@ -630,6 +635,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_START = "start"
         const val EXTRA_LIVE_INDEX = "live_index"
+        const val EXTRA_LIVE_RESOLVE = "live_resolve"
         private val OLD_CODECS = Regex("avi|mpeg4|msmpeg|divx|xvid|wmv|vc1|mpeg2|h263")
     }
 }

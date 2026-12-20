@@ -56,6 +56,12 @@ class PlayerActivity : AppCompatActivity() {
     private val channels get() = Playback.live
     private var index = 0
     private var triedHls = false
+    /** Ya se probó con la dirección final resuelta por la app (solo hace falta en algunas teles). */
+    private var triedResolved = false
+    /** El canal llegó a verse (para reconectar si el proveedor corta a mitad). */
+    private var livePlayed = false
+    private var liveRetries = 0
+    private var liveRetryAt = 0L
 
     private var item: PlayItem? = null
 
@@ -108,6 +114,13 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlaybackStateChanged(state: Int) {
                 // Había que seguir por donde ibas pero el archivo no deja saltar: abrir en VLC ahí
+                if (live && state == Player.STATE_READY) livePlayed = true
+                // Un directo no "termina": si el proveedor corta la emisión, volver a conectar
+                if (live && state == Player.STATE_ENDED && livePlayed && liveRetries < 5) {
+                    liveRetries++
+                    playChannel(index, forceHls = triedHls, resolved = triedResolved, retry = true)
+                    return
+                }
                 if (!live && state == Player.STATE_READY && !resumeChecked) {
                     resumeChecked = true
                     val want = item?.let { savedPosition(it) } ?: 0L
@@ -196,18 +209,27 @@ class PlayerActivity : AppCompatActivity() {
         playChannel(intent.getIntExtra(EXTRA_INDEX, 0))
     }
 
-    private fun playChannel(i: Int, forceHls: Boolean = false) {
+    private fun playChannel(i: Int, forceHls: Boolean = false, resolved: Boolean = false, retry: Boolean = false) {
         val size = channels.size
-        index = ((i % size) + size) % size
+        val newIndex = ((i % size) + size) % size
+        if (newIndex != index || (!forceHls && !resolved && !retry)) {
+            // Canal nuevo: empezar de cero
+            liveRetries = 0
+            triedResolved = false
+        }
+        index = newIndex
         triedHls = forceHls
+        if (resolved) triedResolved = true
+        livePlayed = false
         val ch = channels[index]
         val raw = if (forceHls && ch.url.endsWith(".ts")) ch.url.dropLast(3) + ".m3u8" else ch.url
-        if (!forceHls) showLabel("${index + 1}  ${ch.name}")
+        if (!forceHls && !resolved && !retry) showLabel("${index + 1}  ${ch.name}")
         val want = index
         channelJob?.cancel()
         channelJob = lifecycleScope.launch {
-            // Dirección final resuelta por la app (redirecciones y https que la tele no sabe abrir)
-            val url = withContext(Dispatchers.IO) { Http.resolve(raw) }
+            // Normalmente la dirección de la lista tal cual (el proveedor da un enlace nuevo en cada conexión).
+            // Solo si la tele no consigue conectar, la app resuelve antes las redirecciones y el https.
+            val url = if (resolved) withContext(Dispatchers.IO) { Http.resolve(raw) } else raw
             if (want != index || isFinishing) return@launch
             liveUrl = url
             val mi = MediaItem.Builder().setUri(url).apply {
@@ -450,8 +472,12 @@ class PlayerActivity : AppCompatActivity() {
     private fun liveInVlc(): Boolean {
         if (isFinishing || channels.isEmpty()) return false
         val ch = channels[index]
-        Playback.item = PlayItem(ch.name, liveUrl ?: ch.url)
-        startActivity(Intent(this, VlcPlayerActivity::class.java).putExtra(VlcPlayerActivity.EXTRA_LIVE_INDEX, index))
+        Playback.item = PlayItem(ch.name, if (triedResolved) liveUrl ?: ch.url else ch.url)
+        startActivity(
+            Intent(this, VlcPlayerActivity::class.java)
+                .putExtra(VlcPlayerActivity.EXTRA_LIVE_INDEX, index)
+                .putExtra(VlcPlayerActivity.EXTRA_LIVE_RESOLVE, triedResolved),
+        )
         finish()
         return true
     }
@@ -477,9 +503,27 @@ class PlayerActivity : AppCompatActivity() {
                 PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                 PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
             )
+            val cantConnect = error.errorCode in setOf(
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            )
             when {
+                // Se estaba viendo y el proveedor corta (p. ej. 403 al renovar el enlace): reconectar con un enlace nuevo
+                livePlayed && !decoder && (liveRetries < 5 || System.currentTimeMillis() - liveRetryAt > 120_000) -> {
+                    // Varios minutos bien desde la última vez: no cuenta como fallo seguido
+                    if (System.currentTimeMillis() - liveRetryAt > 120_000) liveRetries = 0
+                    liveRetries++
+                    liveRetryAt = System.currentTimeMillis()
+                    showLabel("Reconectando ${channels[index].name}…")
+                    label.postDelayed({
+                        if (!isFinishing) playChannel(index, forceHls = triedHls, resolved = triedResolved, retry = true)
+                    }, 1_500)
+                }
+                // La tele no consigue conectar: probar con la dirección final resuelta por la app (teles antiguas)
+                cantConnect && !triedResolved -> playChannel(index, forceHls = triedHls, resolved = true)
                 // Muchas URLs IPTV son HLS sin extensión .m3u8: reintentar como HLS
-                !triedHls && !decoder && !rejected -> playChannel(index, forceHls = true)
+                !triedHls && !decoder && !rejected -> playChannel(index, forceHls = true, resolved = triedResolved)
                 // Este aparato no puede con el formato de los canales: abrir el directo en VLC
                 !rejected && liveInVlc() -> return
                 else -> showLabel("No se puede reproducir · ${channels[index].name} · ${liveReason(error)}", sticky = true)
