@@ -570,6 +570,8 @@ class PlayerActivity : AppCompatActivity() {
     private var seekCount = 0
     private var seekOffset = 0L
     private val seekCommit = Runnable { commitSeek() }
+    /** Barra de tiempo abajo mientras avanzas o retrocedes. */
+    private val seekBar by lazy { SeekOverlay(this) }
 
     /** Cada pulsación suma; cuantas más seguidas, mayor el salto: 30 s, 1 min, 2 min, 5 min. */
     private fun seekStep(dir: Int) {
@@ -586,6 +588,7 @@ class PlayerActivity : AppCompatActivity() {
         val target = seekTarget()
         val sign = if (seekOffset >= 0) "⏩  +" else "⏪  −"
         showLabel("$sign${clock(abs(seekOffset))}   →   ${clock(target)}")
+        seekBar.show(player.currentPosition, seekTarget(), player.duration.takeIf { it != C.TIME_UNSET } ?: 0L)
         handler.removeCallbacks(seekCommit)
         handler.postDelayed(seekCommit, 700)
     }
@@ -605,6 +608,7 @@ class PlayerActivity : AppCompatActivity() {
             // volvería al principio; VLC sí sabe ir a ese punto
             if (!player.isCurrentMediaItemSeekable && switchToVlc(target)) return
             player.seekTo(target)
+            seekBar.show(target, target, player.duration.takeIf { it != C.TIME_UNSET } ?: 0L, keepMs = 2_000)
         }
         seekOffset = 0L
         seekCount = 0
