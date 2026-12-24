@@ -28,9 +28,9 @@ class SeekOverlay(activity: Activity) {
     private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics)
 
     private val bar = BarView(ctx)
-    private val now = text(22f, bold = true)
-    private val total = text(18f, bold = false)
-    private val left = text(16f, bold = false)
+    private val timeNow = text(22f, bold = true)
+    private val timeTotal = text(18f, bold = false)
+    private val timeLeft = text(16f, bold = false)
 
     private val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -47,11 +47,11 @@ class SeekOverlay(activity: Activity) {
         val times = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
-            addView(now)
+            addView(timeNow)
             addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(left)
+            addView(timeLeft)
             addView(View(ctx), LinearLayout.LayoutParams(dp(24f).toInt(), 1))
-            addView(total)
+            addView(timeTotal)
         }
         addView(times)
         addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22f).toInt()).apply { topMargin = dp(10f).toInt() })
@@ -80,9 +80,9 @@ class SeekOverlay(activity: Activity) {
     fun show(position: Long, target: Long, duration: Long, keepMs: Long = 2_500) {
         if (duration <= 0) return
         bar.set(position, target, duration)
-        now.text = clock(target)
-        total.text = clock(duration)
-        left.text = "quedan ${clock((duration - target).coerceAtLeast(0))}"
+        timeNow.text = clock(target)
+        timeTotal.text = clock(duration)
+        timeLeft.text = "quedan ${clock((duration - target).coerceAtLeast(0))}"
         handler.removeCallbacks(hide)
         if (root.visibility != View.VISIBLE) {
             root.visibility = View.VISIBLE
