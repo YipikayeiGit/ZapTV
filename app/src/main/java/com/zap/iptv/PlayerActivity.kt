@@ -803,6 +803,13 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        // Guardar ya aquí: la ficha de la serie se actualiza antes de que llegue onStop,
+        // y si no, el ✓ del capítulo que acabas de terminar no saldría al volver
+        if (::player.isInitialized && !live && !switchedToVlc) savePosition()
+    }
+
     override fun onStop() {
         super.onStop()
         if (::player.isInitialized) {

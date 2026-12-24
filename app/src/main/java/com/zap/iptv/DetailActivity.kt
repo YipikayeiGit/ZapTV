@@ -565,12 +565,25 @@ class DetailActivity : AppCompatActivity() {
 
     /** Evita que varias pulsaciones abran el vídeo varias veces. */
     private var starting = false
+    /** Se abrió el reproductor desde aquí (al volver, saltar al capítulo que toca). */
+    private var backFromPlayer = false
 
     override fun onResume() {
         super.onResume()
         starting = false
-        // Al volver del reproductor: actualizar ✓ y barras de progreso
-        if (::item.isInitialized && item is Show) episodeAdapter.refreshMarks()
+        // Al volver del reproductor: actualizar ✓ y barras de progreso, y ponerte en el capítulo que te toca
+        if (::item.isInitialized && item is Show) {
+            episodeAdapter.refreshMarks()
+            if (backFromPlayer && episodes.isNotEmpty()) {
+                val next = nextToWatch(item as Show)
+                if (next != null) {
+                    val pos = seasons.indexOf(next.season).coerceAtLeast(0)
+                    seasonAdapter.submit(seasons.map { if (it == 0) "Especiales" else "Temporada $it" }, pos)
+                    showSeason(pos, focus = next)
+                }
+            }
+        }
+        backFromPlayer = false
     }
 
     private fun startPlayback(
@@ -582,6 +595,7 @@ class DetailActivity : AppCompatActivity() {
     ) {
         if (starting) return
         starting = true
+        backFromPlayer = true
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_loading, null)
         view.findViewById<TextView>(R.id.text).text = "Cargando $title…"
         val loading = MaterialAlertDialogBuilder(this).setView(view).setCancelable(false).show()

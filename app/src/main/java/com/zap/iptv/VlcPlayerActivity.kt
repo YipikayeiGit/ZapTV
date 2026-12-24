@@ -610,6 +610,12 @@ class VlcPlayerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        // Antes de que la ficha se actualice al volver (para que salga el ✓ al momento)
+        if (::mp.isInitialized && started) savePosition()
+    }
+
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(reporter)
