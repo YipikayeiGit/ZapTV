@@ -64,6 +64,21 @@ object Episodes {
         p.edit().putInt("k:${show.key}", maxOf(p.getInt("k:${show.key}", 0), known)).apply()
     }
 
+    /**
+     * Serie terminada: el último capítulo que pusiste es el último que existía y lo viste hasta el final.
+     * (Si luego sale un capítulo nuevo, vuelve a Seguir viendo con la etiqueta de NUEVO CAPÍTULO.)
+     */
+    fun finished(ctx: Context, showKey: String): Boolean {
+        val p = prefs(ctx)
+        val last = p.getInt("p:$showKey", 0)
+        val known = p.getInt("k:$showKey", 0)
+        if (last <= 0 || known <= 0 || last < known) return false
+        val epKey = "ep:$showKey:${last / 10_000}:${last % 10_000}"
+        val watched = ctx.getSharedPreferences("watched", Context.MODE_PRIVATE).getStringSet("keys", emptySet()).orEmpty()
+        val halfway = ctx.getSharedPreferences("resume", Context.MODE_PRIVATE).contains(epKey)
+        return epKey in watched && !halfway
+    }
+
     /** Último capítulo visto (código temporada*10000+capítulo) y cuándo viste la serie por última vez. */
     fun lastCode(ctx: Context, show: CatalogItem): Int = prefs(ctx).getInt("p:${show.key}", 0)
     fun lastTime(ctx: Context, show: CatalogItem): Long = prefs(ctx).getLong("t:${show.key}", 0L)

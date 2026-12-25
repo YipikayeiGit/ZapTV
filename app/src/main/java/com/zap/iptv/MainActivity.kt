@@ -485,12 +485,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (t != Tab.MOVIES) {
+            // Series terminadas (viste el último capítulo hasta el final): fuera, como una peli acabada
+            val done = HashMap<String, Boolean>()
+            fun finished(key: String) = done.getOrPut(key) { Episodes.finished(this, key) }
             for (k in resume) if (k.startsWith("ep:")) {
-                shows[k.removePrefix("ep:").substringBefore(':')]?.let { entries += it to times.getLong(k, 0L) }
+                val key = k.removePrefix("ep:").substringBefore(':')
+                if (finished(key)) continue
+                shows[key]?.let { entries += it to times.getLong(k, 0L) }
             }
             val since = System.currentTimeMillis() - 60L * 24 * 60 * 60 * 1000
             for ((k, v) in series.all) if (k.startsWith("t:") && v is Long && v > since) {
-                shows[k.removePrefix("t:")]?.let { entries += it to v }
+                val key = k.removePrefix("t:")
+                if (finished(key)) continue
+                shows[key]?.let { entries += it to v }
             }
             // Capítulo nuevo: cuenta como "visto ahora" el día que salió el aviso
             for (show in Catalog.newEpisodes) {
