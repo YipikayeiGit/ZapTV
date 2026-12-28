@@ -339,7 +339,7 @@ object Plex {
                                 )
                             ),
                             x.summary, x.added, rating, genres, altTitles = alts,
-                            art = x.art?.let { still(s, it) },
+                            art = x.art?.let { backdrop(s, it) },
                             age = Ages.normalize(x.contentRating),
                         )
                     } else {
@@ -347,7 +347,7 @@ object Plex {
                             title, year, poster, x.summary, plex = listOf(PlexRef(s.id, x.key, x.guid)),
                             added = x.added, rating = rating, genres = genres, extIds = x.extIds.toList(),
                             altTitles = alts,
-                            art = x.art?.let { still(s, it) },
+                            art = x.art?.let { backdrop(s, it) },
                             age = Ages.normalize(x.contentRating),
                         )
                     }
@@ -492,14 +492,20 @@ object Plex {
         endArray()
     }
 
+    /** Carátula: al doble del tamaño en pantalla, para que en una tele se vea nítida. */
     private fun poster(s: PlexServer, thumb: String): String =
-        "${s.uri}/photo/:/transcode?width=240&height=360&minSize=1&upscale=1" +
+        "${s.uri}/photo/:/transcode?width=480&height=720&minSize=1&upscale=1" +
             "&url=${URLEncoder.encode(thumb, "UTF-8")}&X-Plex-Token=${s.token}"
 
-    /** Fotograma de un capítulo en 16:9, pequeño para que cargue rápido. */
+    /** Fotograma de un capítulo en 16:9. */
     private fun still(s: PlexServer, thumb: String): String =
-        "${s.uri}/photo/:/transcode?width=400&height=225&minSize=1&upscale=1" +
+        "${s.uri}/photo/:/transcode?width=640&height=360&minSize=1&upscale=1" +
             "&url=${URLEncoder.encode(thumb, "UTF-8")}&X-Plex-Token=${s.token}"
+
+    /** Fondo grande de la portada y de la ficha: en HD, que ocupa media pantalla. */
+    private fun backdrop(s: PlexServer, art: String): String =
+        "${s.uri}/photo/:/transcode?width=1920&height=1080&minSize=1&upscale=1" +
+            "&url=${URLEncoder.encode(art, "UTF-8")}&X-Plex-Token=${s.token}"
 
     private fun resLabel(r: String?): String? {
         if (r.isNullOrEmpty()) return null
