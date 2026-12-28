@@ -90,8 +90,24 @@ class PlayerActivity : AppCompatActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-        // Si el Fire TV no sabe decodificar un audio (DTS, TrueHD…), lo hace FFmpeg en la app
-        val renderers = DefaultRenderersFactory(this)
+        // Si el Fire TV no sabe decodificar un audio (DTS, TrueHD…), lo hace FFmpeg en la app.
+        // Por defecto el audio (AC3, E-AC3, DTS…) se convierte aquí y no se manda "tal cual" a la tele:
+        // en muchos Fire TV y Android TV ese modo se descuadra con la imagen tras un pequeño tirón.
+        val passthrough = AudioMode.passthrough(this)
+        val renderers = object : DefaultRenderersFactory(this) {
+            @Suppress("DEPRECATION")
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink {
+                val b = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                if (!passthrough) b.setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                return b.build()
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(this, renderers)

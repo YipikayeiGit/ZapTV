@@ -986,6 +986,7 @@ class MainActivity : AppCompatActivity() {
                     "Audio por defecto\n${Languages.audioLabel(this)}",
                     "Subtítulos por defecto\n${Languages.subsLabel(this)}",
                     "Formato de subtítulos\n${SubStyle.summary(this)}",
+                    "Sonido\n${AudioMode.label(this)}",
                     "🛋 Ver en compañía\n" + (Sofa.code?.let { "Sesión $it activa" } ?: "Ver lo mismo a la vez que otra tele"),
                     "Trackly\n" + (if (Trackly.linked(this)) "Conectado: lo que veas llega a tu bandeja de Trackly" else "Conectar con Trackly"),
                     "Actualizar app\nVersión $version",
@@ -997,11 +998,33 @@ class MainActivity : AppCompatActivity() {
                     2 -> pickLanguage(audio = true)
                     3 -> pickLanguage(audio = false)
                     4 -> showSubStyle()
-                    5 -> showSofa()
-                    6 -> showTrackly()
+                    5 -> showAudioMode()
+                    6 -> showSofa()
+                    7 -> showTrackly()
                     else -> checkUpdate(manual = true)
                 }
             }
+            .show()
+    }
+
+    // ---------- Sonido ----------
+
+    private fun showAudioMode() {
+        val on = AudioMode.passthrough(this)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Sonido de pelis y series")
+            .setSingleChoiceItems(
+                arrayOf(
+                    "Convertido en Zap (recomendado)\nEl audio va siempre a la par con la imagen",
+                    "Sin convertir\nSolo si tienes barra de sonido o amplificador con Dolby/DTS y lo notas mejor",
+                ),
+                if (on) 1 else 0,
+            ) { d, which ->
+                AudioMode.set(this, which == 1)
+                d.dismiss()
+                toast(if (which == 1) "Sonido sin convertir (se aplica en el próximo vídeo)" else "Sonido convertido en Zap (se aplica en el próximo vídeo)")
+            }
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 
