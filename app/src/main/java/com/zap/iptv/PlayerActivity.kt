@@ -101,11 +101,16 @@ class PlayerActivity : AppCompatActivity() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): androidx.media3.exoplayer.audio.AudioSink {
-                val b = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                // Sin convertir: como siempre, la salida de audio mira qué admite la tele por HDMI.
+                // Convertido: sin contexto, la salida solo acepta audio normal (PCM), así que el AC3/DTS
+                // lo descomprime el decodificador del aparato o FFmpeg dentro de la app.
+                val b = if (passthrough) androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                else androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
+                    .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                return b
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                if (!passthrough) b.setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                return b.build()
+                    .build()
             }
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -670,7 +675,8 @@ class PlayerActivity : AppCompatActivity() {
                 " · en memoria ${clock(player.bufferedPosition.coerceAtLeast(0))}",
             item?.techNote,
             techInfo(),
-            "Decodificadores: vídeo ${videoDecoder ?: "—"} · audio ${audioDecoder ?: "—"}",
+            "Decodificadores: vídeo ${videoDecoder ?: "—"} · audio ${audioDecoder ?: if (AudioMode.passthrough(this)) "— (sin convertir, lo hace la tele)" else "—"}",
+            "Zap ${runCatching { Updater.versionName(this) }.getOrDefault("")} · sonido ${if (AudioMode.passthrough(this)) "sin convertir" else "convertido en Zap"}",
             frames,
             "(↑ para ocultar)",
         ).joinToString("\n")
