@@ -1010,19 +1010,12 @@ class MainActivity : AppCompatActivity() {
     // ---------- Sonido ----------
 
     private fun showAudioMode() {
-        val on = AudioMode.passthrough(this)
         MaterialAlertDialogBuilder(this)
             .setTitle("Sonido de pelis y series")
-            .setSingleChoiceItems(
-                arrayOf(
-                    "Convertido en Zap (recomendado)\nEl audio va siempre a la par con la imagen",
-                    "Sin convertir\nSolo si tienes barra de sonido o amplificador con Dolby/DTS y lo notas mejor",
-                ),
-                if (on) 1 else 0,
-            ) { d, which ->
-                AudioMode.set(this, which == 1)
+            .setSingleChoiceItems(AudioMode.options, AudioMode.mode(this)) { d, which ->
+                AudioMode.set(this, which)
                 d.dismiss()
-                toast(if (which == 1) "Sonido sin convertir (se aplica en el próximo vídeo)" else "Sonido convertido en Zap (se aplica en el próximo vídeo)")
+                toast("Sonido: ${AudioMode.label(this)} (se aplica en el próximo vídeo)")
             }
             .setNegativeButton("Cancelar", null)
             .show()

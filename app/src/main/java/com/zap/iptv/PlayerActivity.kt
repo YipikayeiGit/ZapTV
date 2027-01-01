@@ -91,9 +91,9 @@ class PlayerActivity : AppCompatActivity() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
         // Si el Fire TV no sabe decodificar un audio (DTS, TrueHD…), lo hace FFmpeg en la app.
-        // Por defecto el audio (AC3, E-AC3, DTS…) se convierte aquí y no se manda "tal cual" a la tele:
-        // en muchos Fire TV y Android TV ese modo se descuadra con la imagen tras un pequeño tirón.
-        val passthrough = AudioMode.passthrough(this)
+        // Sonido (Ajustes › Sonido): por defecto todo va tal cual a la tele, salvo el AC3, que se convierte
+        // aquí (tal cual se descuadraba con la imagen en algunos Fire TV). Convertir E-AC3 en 4K da tirones.
+        val audioMode = AudioMode.mode(this)
         val renderers = object : DefaultRenderersFactory(this) {
             @Suppress("DEPRECATION")
             override fun buildAudioSink(
@@ -101,16 +101,26 @@ class PlayerActivity : AppCompatActivity() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): androidx.media3.exoplayer.audio.AudioSink {
-                // Sin convertir: como siempre, la salida de audio mira qué admite la tele por HDMI.
-                // Convertido: sin contexto, la salida solo acepta audio normal (PCM), así que el AC3/DTS
-                // lo descomprime el decodificador del aparato o FFmpeg dentro de la app.
-                val b = if (passthrough) androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                else androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
-                    .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                return b
+                val b = if (audioMode == AudioMode.ALL) {
+                    // Sin contexto, la salida solo acepta audio normal (PCM): se convierte todo
+                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
+                        .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                } else {
+                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                }
+                val sink = b
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
+                if (audioMode != AudioMode.AUTO) return sink
+                // Automático: la salida dice que no admite AC3 "tal cual", así que ese lo descomprime el aparato
+                return object : androidx.media3.exoplayer.audio.ForwardingAudioSink(sink) {
+                    private fun ac3(f: Format) = f.sampleMimeType == MimeTypes.AUDIO_AC3
+                    override fun supportsFormat(format: Format) = !ac3(format) && super.supportsFormat(format)
+                    override fun getFormatSupport(format: Format) =
+                        if (ac3(format)) androidx.media3.exoplayer.audio.AudioSink.SINK_FORMAT_UNSUPPORTED
+                        else super.getFormatSupport(format)
+                }
             }
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -675,8 +685,8 @@ class PlayerActivity : AppCompatActivity() {
                 " · en memoria ${clock(player.bufferedPosition.coerceAtLeast(0))}",
             item?.techNote,
             techInfo(),
-            "Decodificadores: vídeo ${videoDecoder ?: "—"} · audio ${audioDecoder ?: if (AudioMode.passthrough(this)) "— (sin convertir, lo hace la tele)" else "—"}",
-            "Zap ${runCatching { Updater.versionName(this) }.getOrDefault("")} · sonido ${if (AudioMode.passthrough(this)) "sin convertir" else "convertido en Zap"}",
+            "Decodificadores: vídeo ${videoDecoder ?: "—"} · audio ${audioDecoder ?: "— (va tal cual a la tele)"}",
+            "Zap ${runCatching { Updater.versionName(this) }.getOrDefault("")} · sonido: ${AudioMode.label(this)}",
             frames,
             "(↑ para ocultar)",
         ).joinToString("\n")
