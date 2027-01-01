@@ -191,10 +191,37 @@ class DetailActivity : AppCompatActivity() {
             }
         }
 
+        // Varios enlaces IPTV: ponerles en la etiqueta lo que los distingue (calidad, formato, idioma)
+        labelIptvSources(sources, buttons)
+
         // Sin Plex: ficha del proveedor IPTV
         if (plexCount == 0) {
             infoShown = true
             showIptvInfo(m, sources)
+        }
+    }
+
+    private fun labelIptvSources(sources: List<SourceRef>, buttons: List<TextView>) {
+        val iptv = sources.indices.filter { sources[it].origin == Origin.IPTV }
+        if (iptv.isEmpty()) return
+        val acc = Xtream.Account.parse(getSharedPreferences("zap", MODE_PRIVATE).getString("src", null)) ?: return
+        lifecycleScope.launch {
+            val labels = iptv.map { i ->
+                async(Dispatchers.IO) {
+                    val src = sources[i]
+                    val id = src.url?.let { Xtream.movieId(it) } ?: return@async src.label
+                    val ext = src.url.substringAfterLast('.', "").substringBefore('?').ifBlank { "mp4" }
+                    runCatching { Xtream.vodLabel(acc, id, ext) }.getOrNull() ?: src.label
+                }
+            }.awaitAll()
+            // Si aun así quedan iguales, numerarlos para poder distinguirlos
+            val count = labels.groupingBy { it }.eachCount()
+            val seen = HashMap<String, Int>()
+            iptv.forEachIndexed { k, i ->
+                val l = labels[k]
+                val text = if ((count[l] ?: 0) > 1) "$l · enlace ${seen.merge(l, 1, Int::plus)}" else l
+                if (i < buttons.size && !isFinishing) buttons[i].text = text
+            }
         }
     }
 

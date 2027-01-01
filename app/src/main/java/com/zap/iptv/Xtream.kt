@@ -181,6 +181,59 @@ object Xtream {
         )
     }
 
+    /**
+     * Lo que distingue un enlace de otro de la misma peli: calidad, formato, audio e idioma.
+     * Sale de la ficha técnica del proveedor y de las etiquetas del nombre ("[4K]", "LAT", "VOSE"…).
+     */
+    fun vodLabel(acc: Account, streamId: String, ext: String): String? {
+        val j = JSONObject(Http.get(acc.api("get_vod_info", "&vod_id=$streamId"), timeout = 15_000))
+        val i = j.optJSONObject("info")
+        val name = j.optJSONObject("movie_data")?.str("name").orEmpty()
+        val video = i?.optJSONObject("video")
+        val audio = i?.optJSONObject("audio")
+        val h = video?.optInt("height") ?: 0
+        val w = video?.optInt("width") ?: 0
+        val res = when {
+            h >= 1600 || w >= 3000 -> "4K"
+            h >= 1000 || w >= 1800 -> "1080p"
+            h >= 700 || w >= 1200 -> "720p"
+            h > 0 -> "SD"
+            else -> Quality.fromText(name)?.let { if (it == "HD") null else it }
+        }
+        val vcodec = video?.str("codec_name")?.lowercase()?.let {
+            when {
+                "hevc" in it || "265" in it -> "HEVC"
+                "264" in it || "avc" in it -> "H.264"
+                "av1" in it -> "AV1"
+                else -> null
+            }
+        }
+        val acodec = audio?.str("codec_name")?.lowercase()?.let {
+            when (it) {
+                "eac3" -> "E-AC3"
+                "ac3" -> "AC3"
+                "aac" -> "AAC"
+                "dts" -> "DTS"
+                "truehd" -> "TrueHD"
+                else -> null
+            }
+        }
+        val langTag = audio?.optJSONObject("tags")?.str("language")?.lowercase()?.let {
+            when (it) { "spa", "es", "esp" -> "ES"; "eng", "en" -> "EN"; "lat" -> "LAT"; else -> null }
+        }
+        val n = name.uppercase()
+        val nameLang = when {
+            Regex("\\b(MULTI|DUAL)\\b").containsMatchIn(n) -> "Dual"
+            Regex("\\bVOSE\\b|\\bSUB\\b").containsMatchIn(n) -> "VOSE"
+            Regex("\\bLAT(INO)?\\b").containsMatchIn(n) -> "LAT"
+            Regex("\\bCAST(ELLANO)?\\b|\\bESP\\b").containsMatchIn(n) -> "ES"
+            else -> null
+        }
+        val parts = listOfNotNull(res, vcodec, acodec, nameLang ?: langTag)
+        if (parts.isEmpty()) return null
+        return (listOf("IPTV") + parts + ext.uppercase()).distinct().joinToString(" · ")
+    }
+
     /** El proveedor da el tráiler como id de YouTube o como enlace completo. */
     private fun youtube(v: String?): String? {
         val t = v?.trim()?.takeIf { it.isNotEmpty() } ?: return null
